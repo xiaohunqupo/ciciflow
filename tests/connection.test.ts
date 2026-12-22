@@ -66,6 +66,18 @@ describe('validateConnection', () => {
     ).toMatch(/已有连接/)
   })
 
+  it('allows an integer output to feed a float input', () => {
+    const nodes = [node('integer_input', 'a'), node('add', 'b')]
+    expect(
+      validateConnection(
+        { source: 'a', sourceHandle: 'value', target: 'b', targetHandle: 'a' },
+        nodes,
+        [],
+        registry,
+      ),
+    ).toBeNull()
+  })
+
   it('allows Any to connect with other types', () => {
     const nodes = [node('number_input', 'a'), node('any_relay', 'b')]
     expect(

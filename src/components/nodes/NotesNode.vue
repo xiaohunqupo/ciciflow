@@ -15,6 +15,9 @@ const nodeData = computed(() => props.data as CiciNodeData)
 const ctx = useCiciContext()
 
 function onChange(value: string | number) {
+  if (ctx.readonly.value) {
+    return
+  }
   ctx.nodes.value = ctx.nodes.value.map((node) =>
     node.id === props.id ? { ...node, data: { ...node.data, notes: String(value ?? '') } } : node,
   )
@@ -31,6 +34,7 @@ function onChange(value: string | number) {
       :value="nodeData.notes ?? ''"
       :autosize="{ minRows: 5, maxRows: 10 }"
       placeholder="写下说明"
+      :disabled="ctx.readonly.value"
       @change="onChange"
     />
   </div>

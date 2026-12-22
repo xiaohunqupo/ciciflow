@@ -1,23 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { CiciFlow, demoTemplates, type Workflow } from 'ciciflow'
-import 'ciciflow/style.css'
+import { computed } from 'vue'
+import type { GlobalConfigProvider } from 'tdesign-vue-next'
+import enUS from 'tdesign-vue-next/es/locale/en_US'
+import zhCN from 'tdesign-vue-next/es/locale/zh_CN'
+import { locale } from './i18n'
 
-const workflow = ref<Workflow>()
+const globalConfig = computed(
+  () => (locale.value === 'zh' ? zhCN : enUS) as unknown as GlobalConfigProvider,
+)
 </script>
 
 <template>
-  <div class="page">
-    <CiciFlow v-model:workflow="workflow" :templates="demoTemplates" workflow-name="Demo" />
-  </div>
+  <t-config-provider :global-config="globalConfig">
+    <router-view />
+  </t-config-provider>
 </template>
-
-<style>
-html,
-body,
-#app,
-.page {
-  margin: 0;
-  height: 100%;
-}
-</style>

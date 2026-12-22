@@ -1,0 +1,145 @@
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+}
+
+.studio-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--td-bg-color-page);
+  color: var(--td-text-color-primary);
+}
+
+.studio-topbar {
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  background: var(--td-bg-color-container);
+  border-bottom: 1px solid var(--td-component-border);
+}
+
+.studio-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.studio-mark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: var(--td-brand-color);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.studio-product {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.studio-file {
+  overflow: hidden;
+  color: var(--td-text-color-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-topbar__center {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.studio-topbar__right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.browse-workspace {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  min-height: 0;
+  position: relative;
+}
+
+.browse-workspace.is-empty {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.browse-viewport {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--td-bg-color-page);
+  overflow: hidden;
+}
+
+.empty-stage,
+.viewport-empty,
+.edit-missing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: var(--td-bg-color-page);
+}
+
+.empty-extra {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.drop-mask {
+  position: absolute;
+  inset: 12px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--td-brand-color);
+  border-radius: var(--td-radius-large);
+  background: color-mix(in srgb, var(--td-bg-color-container) 88%, transparent);
+  color: var(--td-brand-color);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.preview-edit {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 4;
+}
+
+.edit-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.edit-missing {
+  position: relative;
+  flex: 1;
+}

@@ -8,6 +8,7 @@ import {
   Background,
   Controls,
   MiniMap,
+  Panel,
   VueFlow,
   setupVueFlow,
   type Connection,
@@ -16,6 +17,7 @@ import {
   type IsValidConnection,
   type NodeChange,
   type NodeChangeset,
+  type EdgeReconnectEvent,
   type NodeMouseEvent,
 } from '@xyflow/vue'
 import { copySelection, pasteClipboard, type ClipboardPayload } from '../../core/clipboard'
@@ -68,10 +70,14 @@ const props = withDefaults(
     executors?: Record<string, NodeExecutor>
     workflow?: Workflow
     workflowName?: string
+    readonly?: boolean
+    hideBrand?: boolean
   }>(),
   {
     templates: () => [],
     workflowName: 'Untitled',
+    readonly: false,
+    hideBrand: false,
   },
 )
 
@@ -100,6 +106,8 @@ const canvas = ref<HTMLElement | null>(null)
 const workflowName = ref(props.workflow?.name ?? props.workflowName)
 const viewport = ref(props.workflow?.viewport ?? { x: 0, y: 0, zoom: 1 })
 const edgeEpoch = ref(0)
+const pointer = ref<{ x: number; y: number } | null>(null)
+const readonly = computed(() => props.readonly)
 
 function refreshNodeInternals(ids?: string[]) {
   const target = ids ?? nodes.value.map((node) => node.id)
@@ -120,6 +128,7 @@ const displayEdges = computed(() => {
       ...edge,
       class: related ? '' : 'is-dimmed',
       style: { stroke: color },
+      reconnectable: edge.type !== 'collapsed',
       data: { ...edge.data, epoch: edgeEpoch.value },
     }
   })
@@ -144,6 +153,9 @@ function snapshot(): EditorSnapshot {
 }
 
 function commitHistory() {
+  if (readonly.value) {
+    return
+  }
   history.push(snapshot())
 }
 
@@ -185,6 +197,9 @@ function fieldError(nodeId: string, fieldName: string) {
 }
 
 function updateField(nodeId: string, fieldName: string, value: unknown) {
+  if (readonly.value) {
+    return
+  }
   commitHistory()
   nodes.value = nodes.value.map((node) => {
     if (node.id !== nodeId) {
@@ -204,12 +219,18 @@ function updateField(nodeId: string, fieldName: string, value: unknown) {
 }
 
 function resetField(nodeId: string, fieldName: string) {
+  if (readonly.value) {
+    return
+  }
   const node = nodes.value.find((item) => item.id === nodeId)
   const template = node ? registry.get(node.data.type)?.inputs[fieldName] : undefined
   updateField(nodeId, fieldName, template?.default)
 }
 
 function toggleCollapsed(nodeId: string) {
+  if (readonly.value) {
+    return
+  }
   commitHistory()
   nodes.value = nodes.value.map((node) =>
     node.id === nodeId ? { ...node, data: { ...node.data, collapsed: !node.data.collapsed } } : node,
@@ -218,6 +239,9 @@ function toggleCollapsed(nodeId: string) {
 }
 
 function toggleExposed(nodeId: string, fieldName: string) {
+  if (readonly.value) {
+    return
+  }
   commitHistory()
   const exists = exposedFields.value.some((item) => item.nodeId === nodeId && item.fieldName === fieldName)
   exposedFields.value = exists
@@ -226,6 +250,9 @@ function toggleExposed(nodeId: string, fieldName: string) {
 }
 
 function renameNode(nodeId: string, title: string) {
+  if (readonly.value) {
+    return
+  }
   commitHistory()
   nodes.value = nodes.value.map((node) =>
     node.id === nodeId ? { ...node, data: { ...node.data, title } } : node,
@@ -239,6 +266,7 @@ provide(ciciContextKey, {
   edges,
   issues,
   exposedFields,
+  readonly,
   updateField,
   resetField,
   toggleCollapsed,
@@ -249,6 +277,9 @@ provide(ciciContextKey, {
 })
 
 function addNode(template: NodeTemplate, position?: { x: number; y: number }) {
+  if (readonly.value) {
+    return buildNode(template, position ?? { x: 0, y: 0 })
+  }
   commitHistory()
   const offset = nodes.value.length
   const rect = canvas.value?.getBoundingClientRect()
@@ -275,6 +306,9 @@ function colorFor(connection: Connection): string {
 }
 
 function onConnect(connection: Connection) {
+  if (readonly.value) {
+    return
+  }
   const error = validateConnection(connection, nodes.value, edges.value, registry)
   if (error) {
     warnings.value = [error]
@@ -308,6 +342,9 @@ const isValid: IsValidConnection = (connection) => {
 }
 
 function onConnectStart(payload: { nodeId?: string | null; handleId?: string | null; handleType?: string | null }) {
+  if (readonly.value) {
+    return
+  }
   pendingConnect.value = {
     source: payload.handleType === 'source' ? payload.nodeId ?? '' : '',
     target: payload.handleType === 'target' ? payload.nodeId ?? '' : '',
@@ -316,9 +353,85 @@ function onConnectStart(payload: { nodeId?: string | null; handleId?: string | n
   }
 }
 
-function onConnectEnd(payload: { event: MouseEvent | TouchEvent; connectionState: { toNode?: unknown } }) {
-  const state = payload.connectionState as { toNode?: unknown; fromHandle?: { id?: string; type?: string }; fromNode?: { id: string } }
-  if (state.toNode || !pendingConnect.value) {
+function candidateNode(template: NodeTemplate): CiciNode {
+  return {
+    id: '__candidate__',
+    type: template.kind ?? 'cici',
+    position: { x: 0, y: 0 },
+    data: {
+      type: template.type,
+      title: template.title,
+      version: template.version,
+      kind: template.kind ?? 'cici',
+      inputs: {},
+      outputs: {},
+      collapsed: false,
+    },
+  }
+}
+
+function connectToNode(nodeId: string) {
+  const pending = pendingConnect.value
+  const node = nodes.value.find((item) => item.id === nodeId)
+  const template = node ? registry.get(node.data.type) : undefined
+  if (!pending || !node || !template) {
+    return
+  }
+  if (pending.source && pending.sourceHandle) {
+    const input = Object.values(template.inputs).find(
+      (field) =>
+        validateConnection(
+          { source: pending.source, sourceHandle: pending.sourceHandle, target: node.id, targetHandle: field.name },
+          nodes.value,
+          edges.value,
+          registry,
+        ) === null,
+    )
+    if (input) {
+      onConnect({
+        source: pending.source,
+        target: node.id,
+        sourceHandle: pending.sourceHandle,
+        targetHandle: input.name,
+      })
+    }
+    return
+  }
+  if (pending.target && pending.targetHandle) {
+    const output = Object.values(template.outputs).find(
+      (field) =>
+        validateConnection(
+          { source: node.id, sourceHandle: field.name, target: pending.target, targetHandle: pending.targetHandle },
+          nodes.value,
+          edges.value,
+          registry,
+        ) === null,
+    )
+    if (output) {
+      onConnect({
+        source: node.id,
+        target: pending.target,
+        sourceHandle: output.name,
+        targetHandle: pending.targetHandle,
+      })
+    }
+  }
+}
+
+function onConnectEnd(payload: {
+  event: MouseEvent | TouchEvent
+  connectionState: { toNode?: { id: string } | null; toHandle?: unknown; isValid?: boolean | null }
+}) {
+  const state = payload.connectionState
+  if (readonly.value || !pendingConnect.value) {
+    return
+  }
+  if (state.toHandle) {
+    pendingConnect.value = null
+    return
+  }
+  if (state.toNode?.id) {
+    connectToNode(state.toNode.id)
     pendingConnect.value = null
     return
   }
@@ -326,6 +439,8 @@ function onConnectEnd(payload: { event: MouseEvent | TouchEvent; connectionState
   pendingPoint.value = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
   const from = pendingConnect.value
   pickerFilter.value = (template) => {
+    const candidate = candidateNode(template)
+    const nextRegistry = new TemplateRegistry([...registry.list(), template])
     if (from.source && from.sourceHandle) {
       return Object.values(template.inputs).some(
         (input) =>
@@ -336,31 +451,76 @@ function onConnectEnd(payload: { event: MouseEvent | TouchEvent; connectionState
               target: '__candidate__',
               targetHandle: input.name,
             },
-            [
-              ...nodes.value,
-              {
-                id: '__candidate__',
-                type: template.kind ?? 'cici',
-                position: { x: 0, y: 0 },
-                data: {
-                  type: template.type,
-                  title: template.title,
-                  version: template.version,
-                  kind: template.kind ?? 'cici',
-                  inputs: {},
-                  outputs: {},
-                  collapsed: false,
-                },
-              },
-            ],
+            [...nodes.value, candidate],
             edges.value,
-            new TemplateRegistry([...registry.list(), template]),
+            nextRegistry,
+          ) === null,
+      )
+    }
+    if (from.target && from.targetHandle) {
+      return Object.values(template.outputs).some(
+        (output) =>
+          validateConnection(
+            {
+              source: '__candidate__',
+              sourceHandle: output.name,
+              target: from.target,
+              targetHandle: from.targetHandle,
+            },
+            [...nodes.value, candidate],
+            edges.value,
+            nextRegistry,
           ) === null,
       )
     }
     return true
   }
   pickerOpen.value = true
+}
+
+function onReconnect(payload: EdgeReconnectEvent) {
+  if (readonly.value) {
+    return
+  }
+  const edgeId = payload.edge.id
+  const current = edges.value.find((edge) => edge.id === edgeId)
+  if (!current) {
+    return
+  }
+  const connection = payload.connection
+  const error = validateConnection(connection, nodes.value, edges.value, registry, edgeId)
+  if (error) {
+    warnings.value = [error]
+    return
+  }
+  commitHistory()
+  edges.value = edges.value.map((edge) =>
+    edge.id === edgeId
+      ? {
+          ...edge,
+          source: connection.source,
+          target: connection.target,
+          sourceHandle: connection.sourceHandle,
+          targetHandle: connection.targetHandle,
+          data: { ...edge.data, color: colorFor(connection) },
+        }
+      : edge,
+  )
+}
+
+function onReconnectEnd(payload: { edge: { id: string }; connectionState: { toHandle?: unknown; toNode?: unknown } }) {
+  if (readonly.value) {
+    return
+  }
+  if (payload.connectionState.toHandle || payload.connectionState.toNode) {
+    return
+  }
+  const edgeId = payload.edge.id
+  if (!edges.value.some((edge) => edge.id === edgeId)) {
+    return
+  }
+  commitHistory()
+  edges.value = edges.value.filter((edge) => edge.id !== edgeId)
 }
 
 function pickTemplate(template: NodeTemplate) {
@@ -385,6 +545,25 @@ function pickTemplate(template: NodeTemplate) {
       })
     }
   }
+  if (pending?.target && pending.targetHandle) {
+    const output = Object.values(template.outputs).find(
+      (field) =>
+        validateConnection(
+          { source: node.id, sourceHandle: field.name, target: pending.target, targetHandle: pending.targetHandle },
+          nodes.value,
+          edges.value,
+          registry,
+        ) === null,
+    )
+    if (output) {
+      onConnect({
+        source: node.id,
+        target: pending.target,
+        sourceHandle: output.name,
+        targetHandle: pending.targetHandle,
+      })
+    }
+  }
   pickerOpen.value = false
   pickerFilter.value = undefined
   pendingConnect.value = null
@@ -400,7 +579,9 @@ function toChangeList<T>(changes: T[] | NodeChangeset | EdgeChangeset): T[] {
 
 function onNodesChange(changeset: NodeChange[] | NodeChangeset) {
   const changes = toChangeList<NodeChange>(changeset)
-  const removed = new Set(changes.filter((change) => change.type === 'remove').map((change) => change.id))
+  const removed = readonly.value
+    ? new Set<string>()
+    : new Set(changes.filter((change) => change.type === 'remove').map((change) => change.id))
   const before = nodes.value
   nodes.value = nodes.value
     .map((node) => {
@@ -408,7 +589,7 @@ function onNodesChange(changeset: NodeChange[] | NodeChangeset) {
       if (!change) {
         return node
       }
-      if (change.type === 'position' && change.position) {
+      if (!readonly.value && change.type === 'position' && change.position) {
         return { ...node, position: change.position }
       }
       if (change.type === 'select') {
@@ -426,6 +607,9 @@ function onEdgesChange(changeset: EdgeChange[] | EdgeChangeset) {
   const changes = toChangeList<EdgeChange>(changeset)
   for (const change of changes) {
     if (change.type === 'remove') {
+      if (readonly.value) {
+        continue
+      }
       const display = displayEdges.value.find((edge) => edge.id === change.id)
       const ids = display?.data?.underlyingIds ?? [change.id]
       edges.value = edges.value.filter((edge) => !ids.includes(edge.id))
@@ -437,6 +621,9 @@ function onEdgesChange(changeset: EdgeChange[] | EdgeChangeset) {
 }
 
 function deleteSelection() {
+  if (readonly.value) {
+    return
+  }
   commitHistory()
   const removed = new Set(nodes.value.filter((node) => node.selected).map((node) => node.id))
   const selectedEdges = new Set(edges.value.filter((edge) => edge.selected).map((edge) => edge.id))
@@ -504,7 +691,14 @@ async function runWorkflow() {
   }
 }
 
+function onCanvasPointer(event: PointerEvent) {
+  pointer.value = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
+}
+
 function openPicker() {
+  if (readonly.value) {
+    return
+  }
   pickerFilter.value = undefined
   pendingConnect.value = null
   pendingPoint.value = null
@@ -516,9 +710,16 @@ function onKey(event: KeyboardEvent) {
   if (target.closest('input, textarea, select, [contenteditable="true"]')) {
     return
   }
+  if (readonly.value) {
+    return
+  }
   if (event.key === ' ' || (event.shiftKey && event.key.toLowerCase() === 'a')) {
     event.preventDefault()
     openPicker()
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    event.preventDefault()
+    void runWorkflow()
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c') {
     clipboard.value = copySelection(nodes.value, edges.value)
@@ -552,23 +753,34 @@ function onKey(event: KeyboardEvent) {
 }
 
 function paste(keepExternal: boolean) {
-  if (!clipboard.value) {
+  if (readonly.value || !clipboard.value) {
     return
   }
   commitHistory()
-  const pasted = pasteClipboard(clipboard.value, { x: 40, y: 40 }, keepExternal, edges.value)
+  const origin = clipboard.value.nodes[0]?.position
+  const offset =
+    pointer.value && origin
+      ? { x: pointer.value.x - origin.x, y: pointer.value.y - origin.y }
+      : { x: 40, y: 40 }
+  const pasted = pasteClipboard(clipboard.value, offset, keepExternal, edges.value)
   nodes.value = [...nodes.value.map((node) => ({ ...node, selected: false })), ...pasted.nodes]
   edges.value = [...edges.value, ...pasted.edges]
 }
 
 function onNodeContext(event: NodeMouseEvent) {
   event.event.preventDefault()
+  if (readonly.value) {
+    return
+  }
   const mouse = event.event as MouseEvent
   menu.value = { open: true, x: mouse.clientX, y: mouse.clientY, nodeId: event.node.id }
 }
 
 function onPaneContext(event: MouseEvent) {
   event.preventDefault()
+  if (readonly.value) {
+    return
+  }
   menu.value = { open: true, x: event.clientX, y: event.clientY, nodeId: undefined }
 }
 
@@ -629,9 +841,11 @@ defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
 </script>
 
 <template>
-  <div ref="root" class="cici-flow" tabindex="0" @keydown="onKey">
+  <div ref="root" class="cici-flow" :class="{ 'is-readonly': readonly }" tabindex="0" @keydown="onKey">
     <Toolbar
       :workflow-name="workflowName"
+      :hide-brand="hideBrand"
+      :readonly="readonly"
       @add="openPicker"
       @fit="flow.fitView()"
       @undo="undo"
@@ -642,9 +856,8 @@ defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
       @form="showForm = !showForm"
     />
     <div class="cici-flow__body">
-      <div ref="canvas" class="cici-flow__canvas">
+      <div ref="canvas" class="cici-flow__canvas" @pointermove="onCanvasPointer">
         <VueFlow
-          class="light"
           :class="{ 'is-connecting': Boolean(pendingConnect) }"
           :nodes="(nodes as any)"
           :edges="(displayEdges as any)"
@@ -653,15 +866,21 @@ defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
           :is-valid-connection="isValid"
           :delete-key-code="null"
           :connection-radius="30"
+          :nodes-draggable="!readonly"
+          :nodes-connectable="!readonly"
+          :edges-reconnectable="!readonly"
           :min-zoom="0.1"
           :default-viewport="viewport"
           fit-view-on-init
           elevate-edges-on-select
+          :pro-options="{ hideAttribution: true }"
           @nodes-change="onNodesChange"
           @edges-change="onEdgesChange"
           @connect="onConnect"
           @connect-start="onConnectStart"
           @connect-end="onConnectEnd"
+          @reconnect="onReconnect"
+          @reconnect-end="onReconnectEnd"
           @node-context-menu="onNodeContext"
           @pane-context-menu="onPaneContext"
           @pane-click="menu.open = false"
@@ -669,6 +888,7 @@ defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
           <Background />
           <MiniMap />
           <Controls />
+          <Panel position="bottom-right" class="cici-attribution">ciciflow</Panel>
         </VueFlow>
         <NodePicker
           :open="pickerOpen"

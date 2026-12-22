@@ -15,9 +15,17 @@ import {
 } from 'tdesign-icons-vue-next'
 import { Button as TButton, Space as TSpace } from 'tdesign-vue-next'
 
-defineProps<{
-  workflowName: string
-}>()
+withDefaults(
+  defineProps<{
+    workflowName: string
+    hideBrand?: boolean
+    readonly?: boolean
+  }>(),
+  {
+    hideBrand: false,
+    readonly: false,
+  },
+)
 
 const emit = defineEmits<{
   add: []
@@ -33,10 +41,10 @@ const emit = defineEmits<{
 
 <template>
   <div class="cici-toolbar">
-    <strong class="cici-toolbar__brand">ciciflow</strong>
+    <strong v-if="!hideBrand" class="cici-toolbar__brand">ciciflow</strong>
     <span class="cici-toolbar__name">{{ workflowName }}</span>
     <t-space size="small">
-      <t-button size="small" variant="outline" @click="emit('add')">
+      <t-button v-if="!readonly" size="small" variant="outline" @click="emit('add')">
         <template #icon><add-icon /></template>
         添加节点
       </t-button>
@@ -44,15 +52,15 @@ const emit = defineEmits<{
         <template #icon><fullscreen-icon /></template>
         适应视图
       </t-button>
-      <t-button size="small" variant="outline" @click="emit('undo')">
+      <t-button v-if="!readonly" size="small" variant="outline" @click="emit('undo')">
         <template #icon><rollback-icon /></template>
         撤销
       </t-button>
-      <t-button size="small" variant="outline" @click="emit('redo')">
+      <t-button v-if="!readonly" size="small" variant="outline" @click="emit('redo')">
         <template #icon><rollfront-icon /></template>
         重做
       </t-button>
-      <t-button size="small" variant="outline" @click="emit('import')">
+      <t-button v-if="!readonly" size="small" variant="outline" @click="emit('import')">
         <template #icon><upload-icon /></template>
         导入
       </t-button>
@@ -60,11 +68,11 @@ const emit = defineEmits<{
         <template #icon><download-icon /></template>
         导出
       </t-button>
-      <t-button size="small" variant="outline" @click="emit('form')">
+      <t-button v-if="!readonly" size="small" variant="outline" @click="emit('form')">
         <template #icon><file-copy-icon /></template>
         表单
       </t-button>
-      <t-button size="small" theme="primary" @click="emit('run')">
+      <t-button v-if="!readonly" size="small" theme="primary" @click="emit('run')">
         <template #icon><play-circle-icon /></template>
         运行
       </t-button>

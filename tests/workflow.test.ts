@@ -61,4 +61,26 @@ describe('workflow serde', () => {
     )
     expect(display[0]?.targetHandle).toBe('__collapsed_in')
   })
+
+  it('registers the generic primitive, math, text and collection nodes', () => {
+    const types = demoTemplates.map((template) => template.type)
+    expect(types).toEqual(
+      expect.arrayContaining([
+        'integer_input',
+        'boolean_input',
+        'color_input',
+        'integer_math',
+        'float_math',
+        'string_split',
+        'compare',
+        'if_value',
+        'integer_range',
+        'random_range',
+        'image_size',
+      ]),
+    )
+    expect(new Set(demoTemplates.map((template) => template.category))).toEqual(
+      new Set(['Primitives', 'Math', 'Text', 'Logic', 'Collection', 'Image', 'Utility']),
+    )
+  })
 })

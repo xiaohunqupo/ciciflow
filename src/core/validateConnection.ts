@@ -16,7 +16,10 @@ export interface ConnectionLike {
 }
 
 function namesCompatible(source: FieldType, target: FieldType): boolean {
-  return source.name === 'Any' || target.name === 'Any' || source.name === target.name
+  if (source.name === 'Any' || target.name === 'Any' || source.name === target.name) {
+    return true
+  }
+  return source.name === 'Integer' && target.name === 'Float'
 }
 
 function cardinalityCompatible(source: FieldType, target: FieldType, targetNodeType: string): boolean {

@@ -65,6 +65,9 @@ const statusTip = computed(() => {
 })
 
 function startRename() {
+  if (ctx.readonly.value) {
+    return
+  }
   draft.value = props.data.title
   renaming.value = true
 }
@@ -80,7 +83,7 @@ function commitRename() {
 <template>
   <header class="cici-node__header" :class="DRAG_HANDLE_CLASS">
     <button
-      v-if="collapsible !== false"
+      v-if="collapsible !== false && !ctx.readonly.value"
       type="button"
       class="cici-node__icon nodrag"
       :aria-label="data.collapsed ? '展开节点' : '折叠节点'"

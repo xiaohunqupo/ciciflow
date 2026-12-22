@@ -24,7 +24,7 @@ const workflow = ref<Workflow>()
 </template>
 ```
 
-宿主通过 `templates` 注册节点，通过 `fieldTypes` 扩展字段类型，通过 `createRuntime({ executors })` 注册节点执行函数。
+宿主通过 `templates` 注册节点，通过 `fieldTypes` 扩展字段类型，通过 `createRuntime({ executors })` 注册节点执行函数。`demoTemplates` 提供原语、运算、文本、逻辑、集合、图片和效用节点，宿主可以只注册自己的节点。
 
 ## 开发
 
@@ -34,6 +34,8 @@ npm run dev
 npm test
 npm run build
 ```
+
+`npm run dev` 打开演示应用：浏览页管理本地工作流，编辑页打开画布。右上角提供关于和设置（语言、配色）。
 
 ## 许可证
 

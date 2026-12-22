@@ -16,6 +16,7 @@ export interface CiciContext {
   edges: Ref<CiciEdge[]>
   issues: Ref<GraphIssue[]>
   exposedFields: Ref<ExposedField[]>
+  readonly: Ref<boolean>
   updateField: (nodeId: string, fieldName: string, value: unknown) => void
   resetField: (nodeId: string, fieldName: string) => void
   toggleCollapsed: (nodeId: string) => void

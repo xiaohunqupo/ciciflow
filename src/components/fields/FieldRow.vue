@@ -87,7 +87,7 @@ const fieldTip = computed(() => {
             <i v-if="template.required && kind === 'input'">*</i>
           </span>
         </t-tooltip>
-        <div v-if="kind === 'input'" class="cici-field__actions">
+        <div v-if="kind === 'input' && !ctx.readonly.value" class="cici-field__actions">
           <t-tooltip content="重置为默认值" placement="top">
             <button type="button" class="cici-field__action nodrag" aria-label="重置" @click="ctx.resetField(nodeId, template.name)">
               <refresh-icon />
@@ -104,6 +104,7 @@ const fieldTip = computed(() => {
           :template="template"
           :value="value"
           :invalid="Boolean(error)"
+          :disabled="ctx.readonly.value"
           @change="ctx.updateField(nodeId, template.name, $event)"
         />
         <span v-else-if="kind === 'input' && connected" class="cici-field__connected">已连接</span>
@@ -113,6 +114,7 @@ const fieldTip = computed(() => {
         :template="template"
         :value="value"
         :invalid="Boolean(error)"
+        :disabled="ctx.readonly.value"
         @change="ctx.updateField(nodeId, template.name, $event)"
       />
     </div>

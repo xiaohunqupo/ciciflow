@@ -56,4 +56,37 @@ describe('runtime', () => {
     expect(result.outputs.col.collection).toEqual([11, 12, 13])
     expect(result.preview.prev).toEqual([11, 12, 13])
   })
+
+  it('runs range, math and text nodes', async () => {
+    const range = buildNode(registry.get('integer_range')!, { x: 0, y: 0 }, 'range')
+    range.data.inputs.start.value = 1
+    range.data.inputs.stop.value = 4
+    const iterate = buildNode(registry.get('iterate')!, { x: 0, y: 0 }, 'it')
+    const multiply = buildNode(registry.get('multiply')!, { x: 0, y: 0 }, 'mul')
+    multiply.data.inputs.b.value = 2
+    const collect = buildNode(registry.get('collect')!, { x: 0, y: 0 }, 'col')
+    const text = buildNode(registry.get('string_input')!, { x: 0, y: 0 }, 'text')
+    text.data.inputs.value.value = 'Hello Ciciflow'
+    const replace = buildNode(registry.get('string_replace')!, { x: 0, y: 0 }, 'replace')
+    replace.data.inputs.search.value = 'Ciciflow'
+    replace.data.inputs.replace.value = 'Nodes'
+    const preview = buildNode(registry.get('preview')!, { x: 0, y: 0 }, 'prev')
+    const workflow = buildWorkflow({
+      name: 'catalog',
+      nodes: [range, iterate, multiply, collect, text, replace, preview],
+      edges: [
+        { id: 'e1', source: 'range', target: 'it', sourceHandle: 'collection', targetHandle: 'collection' },
+        { id: 'e2', source: 'it', target: 'mul', sourceHandle: 'item', targetHandle: 'a' },
+        { id: 'e3', source: 'mul', target: 'col', sourceHandle: 'value', targetHandle: 'item' },
+        { id: 'e4', source: 'text', target: 'replace', sourceHandle: 'value', targetHandle: 'value' },
+        { id: 'e5', source: 'replace', target: 'prev', sourceHandle: 'value', targetHandle: 'value' },
+      ],
+    })
+    const result = await runtime.run(workflow)
+    expect(result.ok).toBe(true)
+    expect(result.outputs.range.collection).toEqual([1, 2, 3])
+    expect(result.outputs.col.collection).toEqual([2, 4, 6])
+    expect(result.outputs.replace.value).toBe('Hello Nodes')
+    expect(result.preview.prev).toBe('Hello Nodes')
+  })
 })
