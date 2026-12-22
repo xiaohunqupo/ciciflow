@@ -6,7 +6,9 @@
 import { computed, ref } from 'vue'
 import { useCiciContext } from '../../composables/context'
 import { resolveFieldWidget } from '../../core/fieldWidgets'
+import { asFileValue, mimeFromName, mimeFromUrl } from '../../preview/fileValue'
 import type { FileValue } from '../../types/file'
+import PreviewPane from '../preview/PreviewPane.vue'
 import {
   Button as TButton,
   ColorPicker as TColorPicker,
@@ -36,22 +38,8 @@ const widget = computed(() =>
   resolveFieldWidget(props.template.type.name, ctx.fieldWidgets.value, ctx.fieldTypes.value),
 )
 
-const imageUrl = computed(() => {
-  if (typeof props.value === 'string') {
-    return props.value
-  }
-  if (props.value && typeof props.value === 'object' && 'url' in props.value) {
-    return String((props.value as { url: string }).url)
-  }
-  return ''
-})
-
-const fileLabel = computed(() => {
-  if (props.value && typeof props.value === 'object' && 'name' in props.value) {
-    return String((props.value as FileValue).name ?? '')
-  }
-  return imageUrl.value
-})
+const imageUrl = computed(() => asFileValue(props.value)?.url ?? (typeof props.value === 'string' ? props.value : ''))
+const previewValue = computed(() => (imageUrl.value ? props.value : null))
 
 const selectOptions = computed(() =>
   (props.template.constraints?.choices ?? []).map((choice) => ({
@@ -83,22 +71,25 @@ function onFile(event: Event) {
   const reader = new FileReader()
   reader.onload = () => {
     const url = String(reader.result ?? '')
-    if (props.template.type.name === 'File') {
-      emit('change', { url, name: file.name, mime: file.type, size: file.size } satisfies FileValue)
-      return
-    }
-    emit('change', url)
+    emit('change', {
+      url,
+      name: file.name,
+      mime: file.type || mimeFromName(file.name),
+      size: file.size,
+    } satisfies FileValue)
   }
   reader.readAsDataURL(file)
 }
 
 function onFileUrl(url: string) {
-  if (props.template.type.name === 'File') {
-    const current = props.value && typeof props.value === 'object' ? (props.value as FileValue) : undefined
-    emit('change', { url, name: current?.name, mime: current?.mime, size: current?.size } satisfies FileValue)
-    return
-  }
-  emit('change', url)
+  const current = asFileValue(props.value)
+  const urlChanged = current?.url !== url
+  emit('change', {
+    url,
+    name: urlChanged ? undefined : current?.name,
+    mime: urlChanged ? mimeFromUrl(url) : current?.mime || mimeFromUrl(url),
+    size: urlChanged ? undefined : current?.size,
+  } satisfies FileValue)
 }
 </script>
 
@@ -179,11 +170,11 @@ function onFileUrl(url: string) {
         :disabled="disabled"
         :status="status"
         :value="imageUrl"
-        @change="emit('change', $event)"
+        @change="onFileUrl(String($event ?? ''))"
       />
       <t-button size="small" variant="outline" :disabled="disabled" @click="fileInput?.click()">选择图片</t-button>
       <input ref="fileInput" type="file" accept="image/*" hidden @change="onFile" />
-      <img v-if="imageUrl" class="cici-image-preview" :src="imageUrl" alt="preview" />
+      <PreviewPane v-if="previewValue" compact :value="previewValue" :renderers="ctx.previewRenderers.value" />
     </div>
     <div v-else-if="template.type.name === 'File'" class="cici-image-field">
       <t-input
@@ -196,7 +187,7 @@ function onFileUrl(url: string) {
       />
       <t-button size="small" variant="outline" :disabled="disabled" @click="fileInput?.click()">选择文件</t-button>
       <input ref="fileInput" type="file" hidden @change="onFile" />
-      <span v-if="fileLabel" class="cici-file-fallback__meta">{{ fileLabel }}</span>
+      <PreviewPane v-if="previewValue" compact :value="previewValue" :renderers="ctx.previewRenderers.value" />
     </div>
     <t-textarea
       v-else-if="template.type.name === 'Json'"

@@ -125,11 +125,16 @@ function parseWorkflowBody(
       ...node.data,
       collapsed: node.data.collapsed ?? false,
       runStatus: 'idle' as const,
+      runMessage: undefined,
+      runProgress: undefined,
+      previewValue: undefined,
     },
   }))
   nodes = nodes.map((node) => {
     const template = registry.resolve(node)
-    return template ? syncNodePorts(node, template, parsed.edges) : node
+    return template
+      ? syncNodePorts(node, template, parsed.edges, { preserveUnknown: !registry.resolveTemplate })
+      : node
   })
 
   const kept: CiciEdge[] = []
@@ -171,6 +176,13 @@ function parseWorkflowBody(
     if (error && sourceTemplate && targetTemplate) {
       // Keep structurally valid edges even if currently collapsed; type errors still drop.
       if (error.includes('展开')) {
+        kept.push(edge)
+        continue
+      }
+      const unresolved =
+        (edge.sourceHandle && !(edge.sourceHandle in sourceTemplate.outputs) && edge.sourceHandle in source.data.outputs) ||
+        (edge.targetHandle && !(edge.targetHandle in targetTemplate.inputs) && edge.targetHandle in target.data.inputs)
+      if (unresolved) {
         kept.push(edge)
         continue
       }

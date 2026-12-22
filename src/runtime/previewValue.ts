@@ -5,27 +5,32 @@
 
 const PREVIEW_KEYS = ['preview', 'file', 'image', 'value', 'collection', 'table'] as const
 
-export function pickPreviewValue(
-  outputs?: Record<string, unknown>,
-  inputs?: Record<string, unknown>,
-): unknown {
-  if (outputs) {
-    for (const key of PREVIEW_KEYS) {
-      if (outputs[key] !== undefined) {
-        return outputs[key]
-      }
+function pickFromRecord(record?: Record<string, unknown>): unknown {
+  if (!record) {
+    return undefined
+  }
+  for (const key of PREVIEW_KEYS) {
+    if (record[key] !== undefined) {
+      return record[key]
     }
   }
-  if (inputs) {
-    for (const key of PREVIEW_KEYS) {
-      if (inputs[key] !== undefined) {
-        return inputs[key]
-      }
-    }
+  const values = Object.values(record).filter((item) => item !== undefined)
+  if (values.length === 1) {
+    return values[0]
+  }
+  if (values.length > 1) {
+    return record
   }
   return undefined
 }
 
+export function pickPreviewValue(
+  outputs?: Record<string, unknown>,
+  inputs?: Record<string, unknown>,
+): unknown {
+  return pickFromRecord(outputs) ?? pickFromRecord(inputs)
+}
+
 export function isPreviewNode(node: { type: string; kind?: string; preview?: boolean }): boolean {
-  return Boolean(node.preview || node.kind === 'preview' || node.type === 'preview' || node.type === 'image_preview')
+  return Boolean(node.preview || node.kind === 'preview' || node.type === 'preview')
 }

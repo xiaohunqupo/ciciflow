@@ -59,6 +59,9 @@ const statusTip = computed(() => {
     return issues.value[0].message
   }
   if (status.value === 'running') {
+    if (typeof props.data.runProgress === 'number') {
+      return `正在运行 ${Math.round(props.data.runProgress * 100)}%`
+    }
     return '正在运行'
   }
   if (status.value === 'success') {

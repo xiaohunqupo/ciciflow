@@ -13,6 +13,19 @@ describe('preview', () => {
     expect(detectPreviewKind({ url: 'notes.docx', name: 'notes.docx' })).toBe('docx')
     expect(detectPreviewKind({ url: 'sheet.xlsx', name: 'sheet.xlsx' })).toBe('xlsx')
     expect(detectPreviewKind({ url: 'table.csv', mime: 'text/csv' })).toBe('csv')
+    expect(detectPreviewKind({ url: 'https://cdn.example/download?id=1', name: 'a.png' })).toBe('image')
+    expect(detectPreviewKind({ url: 'blob:https://app/uuid', name: 'notes.docx' })).toBe('docx')
+    expect(detectPreviewKind({ url: 'blob:https://app/uuid', name: 'sheet.xlsx' })).toBe('xlsx')
+    expect(detectPreviewKind({ url: 'https://cdn.example/download', name: 'a.json', mime: 'application/json' })).toBe('json')
+    expect(detectPreviewKind('data:image/png;base64,aaa')).toBe('image')
+    expect(
+      detectPreviewKind({
+        url: 'data:application/pdf;base64,aaa',
+        name: 'notes.docx',
+        mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      }),
+    ).toBe('pdf')
+    expect(detectPreviewKind({ url: 'legacy.xls', name: 'legacy.xls' })).toBe('file')
     expect(matchPreviewRenderer({ url: 'a.pdf', mime: 'application/pdf' }, builtinPreviewRenderers)?.id).toBe('pdf')
   })
 
@@ -20,6 +33,7 @@ describe('preview', () => {
     resetPreviewLibraries()
     expect(getLoadedPreviewLibraries()).toEqual([])
     matchPreviewRenderer({ url: 'photo.jpg', mime: 'image/jpeg' }, builtinPreviewRenderers)
+    matchPreviewRenderer({ url: 'a.pdf', mime: 'application/pdf' }, builtinPreviewRenderers)
     expect(getLoadedPreviewLibraries()).toEqual([])
   })
 
@@ -43,5 +57,6 @@ describe('preview', () => {
       mime: 'application/pdf',
     })
     expect(pickPreviewValue({ table: { queryId: 'q1' } })).toEqual({ queryId: 'q1' })
+    expect(pickPreviewValue({ amount: 3 })).toBe(3)
   })
 })

@@ -10,6 +10,7 @@ import { isPreviewNode, pickPreviewValue } from './previewValue'
 export interface NodeExecutorContext {
   nodeId: string
   type: string
+  extra?: Record<string, unknown>
   signal?: AbortSignal
   onProgress?: (progress: number, message?: string) => void
 }
@@ -117,10 +118,13 @@ export function createRuntime(options: { executors: Record<string, NodeExecutor>
         ? await executor(inputs, {
             nodeId,
             type: node.type,
+            extra: node.extra,
             signal: hooks?.signal,
             onProgress: (progress, message) => hooks?.onNodeProgress?.(nodeId, progress, message),
           })
-        : { value: inputs.value ?? inputs.file ?? inputs.image }
+        : Object.keys(inputs).length
+          ? { ...inputs }
+          : {}
       throwIfAborted(hooks?.signal)
       values[nodeId] = outputs
       if (isPreviewNode(node)) {

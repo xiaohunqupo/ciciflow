@@ -26,7 +26,7 @@
   },
   "scripts": {
     "dev": "vite --config playground/vite.config.ts",
-    "build": "vite build && vue-tsc --declaration --emitDeclarationOnly",
+    "build": "vite build",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "preview": "vite preview --config playground/vite.config.ts"

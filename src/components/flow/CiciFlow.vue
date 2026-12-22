@@ -118,7 +118,9 @@ function syncRegistryExtensions() {
 function syncAllNodePorts() {
   nodes.value = nodes.value.map((node) => {
     const template = resolveNodeTemplate(node)
-    return template ? syncNodePorts(node, template, edges.value) : node
+    return template
+      ? syncNodePorts(node, template, edges.value, { preserveUnknown: !props.resolveTemplate })
+      : node
   })
 }
 
@@ -181,7 +183,7 @@ const issues = computed<GraphIssue[]>(() => {
       edges.value.filter((item) => item.id !== edge.id),
       registry,
       edge.id,
-      { typeCompatibility: props.typeCompatibility },
+      { typeCompatibility: props.typeCompatibility, allowUnresolvedHandles: true },
     )
     if (error && !error.includes('展开')) {
       list.push({ id: `edge:${edge.id}`, message: `连线 ${edge.id}: ${error}` })
@@ -352,8 +354,13 @@ function addNode(template: NodeTemplate, position?: { x: number; y: number }) {
       y: center.y + Math.floor(offset / 3) * 340 - 80,
     },
   )
-  nodes.value = [...nodes.value.map((item) => ({ ...item, selected: false })), { ...node, selected: true }]
-  return node
+  const templateResolved = resolveNodeTemplate(node)
+  const next = templateResolved
+    ? syncNodePorts(node, templateResolved, edges.value, { preserveUnknown: !props.resolveTemplate })
+    : node
+  nodes.value = [...nodes.value.map((item) => ({ ...item, selected: false })), { ...next, selected: true }]
+  refreshNodeInternals([next.id])
+  return next
 }
 
 function colorFor(connection: Connection): string {
@@ -394,13 +401,6 @@ function onConnect(connection: Connection) {
 
 const isValid: IsValidConnection = (connection) => {
   const edgeId = 'id' in connection ? connection.id : undefined
-  if (edgeId) {
-    const existing =
-      displayEdges.value.find((edge) => edge.id === edgeId) ?? edges.value.find((edge) => edge.id === edgeId)
-    if (existing && existing.source === connection.source && existing.target === connection.target) {
-      return true
-    }
-  }
   return validateConnection(connection, nodes.value, edges.value, registry, edgeId, {
     typeCompatibility: props.typeCompatibility,
   }) === null
@@ -450,6 +450,8 @@ function connectToNode(nodeId: string) {
           nodes.value,
           edges.value,
           registry,
+          undefined,
+          { typeCompatibility: props.typeCompatibility },
         ) === null,
     )
     if (input) {
@@ -470,6 +472,8 @@ function connectToNode(nodeId: string) {
           nodes.value,
           edges.value,
           registry,
+          undefined,
+          { typeCompatibility: props.typeCompatibility },
         ) === null,
     )
     if (output) {
@@ -506,6 +510,8 @@ function onConnectEnd(payload: {
   pickerFilter.value = (template) => {
     const candidate = candidateNode(template)
     const nextRegistry = new TemplateRegistry([...registry.list(), template])
+    nextRegistry.resolveTemplate = registry.resolveTemplate
+    nextRegistry.typeCompatibility = registry.typeCompatibility
     if (from.source && from.sourceHandle) {
       return Object.values(template.inputs).some(
         (input) =>
@@ -519,6 +525,8 @@ function onConnectEnd(payload: {
             [...nodes.value, candidate],
             edges.value,
             nextRegistry,
+            undefined,
+            { typeCompatibility: props.typeCompatibility },
           ) === null,
       )
     }
@@ -535,6 +543,8 @@ function onConnectEnd(payload: {
             [...nodes.value, candidate],
             edges.value,
             nextRegistry,
+            undefined,
+            { typeCompatibility: props.typeCompatibility },
           ) === null,
       )
     }
@@ -573,6 +583,7 @@ function onReconnect(payload: EdgeReconnectEvent) {
         }
       : edge,
   )
+  invalidateFrom([current.target, connection.target].filter((id): id is string => Boolean(id)))
 }
 
 function onReconnectEnd(payload: { edge: { id: string }; connectionState: { toHandle?: unknown; toNode?: unknown } }) {
@@ -583,11 +594,13 @@ function onReconnectEnd(payload: { edge: { id: string }; connectionState: { toHa
     return
   }
   const edgeId = payload.edge.id
-  if (!edges.value.some((edge) => edge.id === edgeId)) {
+  const current = edges.value.find((edge) => edge.id === edgeId)
+  if (!current) {
     return
   }
   commitHistory()
   edges.value = edges.value.filter((edge) => edge.id !== edgeId)
+  invalidateFrom([current.target])
 }
 
 function pickTemplate(template: NodeTemplate) {
@@ -601,6 +614,8 @@ function pickTemplate(template: NodeTemplate) {
           nodes.value,
           edges.value,
           registry,
+          undefined,
+          { typeCompatibility: props.typeCompatibility },
         ) === null,
     )
     if (input) {
@@ -620,6 +635,8 @@ function pickTemplate(template: NodeTemplate) {
           nodes.value,
           edges.value,
           registry,
+          undefined,
+          { typeCompatibility: props.typeCompatibility },
         ) === null,
     )
     if (output) {
@@ -666,7 +683,9 @@ function onNodesChange(changeset: NodeChange[] | NodeChangeset) {
     })
     .filter((node) => !removed.has(node.id))
   if (removed.size) {
+    const remainingTargets = edges.value.filter((edge) => removed.has(edge.source) && !removed.has(edge.target)).map((edge) => edge.target)
     edges.value = expandConnectorDeletion(before, edges.value, removed)
+    invalidateFrom(remainingTargets)
   }
 }
 
@@ -700,8 +719,10 @@ function deleteSelection() {
   const selectedEdges = new Set(edges.value.filter((edge) => edge.selected).map((edge) => edge.id))
   if (removed.size) {
     const before = nodes.value
+    const remainingTargets = edges.value.filter((edge) => removed.has(edge.source) && !removed.has(edge.target)).map((edge) => edge.target)
     nodes.value = nodes.value.filter((node) => !removed.has(node.id))
     edges.value = expandConnectorDeletion(before, edges.value, removed)
+    invalidateFrom(remainingTargets)
   }
   if (selectedEdges.size) {
     const targets = edges.value.filter((edge) => selectedEdges.has(edge.id)).map((edge) => edge.target)
@@ -743,16 +764,22 @@ async function runWorkflow() {
   const runtime = createRuntime({ executors: { ...demoExecutors, ...props.executors } })
   nodes.value = nodes.value.map((node) => ({
     ...node,
-    data: { ...node.data, runStatus: 'idle', runMessage: undefined, runProgress: undefined },
+    data: { ...node.data, runStatus: 'idle', runMessage: undefined, runProgress: undefined, previewValue: undefined },
   }))
   const result = await runtime.run(currentWorkflow(), {
     signal: controller.signal,
     onNodeStart(nodeId) {
+      if (runController.value !== controller) {
+        return
+      }
       nodes.value = nodes.value.map((node) =>
         node.id === nodeId ? { ...node, data: { ...node.data, runStatus: 'running', runProgress: undefined } } : node,
       )
     },
     onNodeProgress(nodeId, progress, message) {
+      if (runController.value !== controller) {
+        return
+      }
       nodes.value = nodes.value.map((node) =>
         node.id === nodeId
           ? { ...node, data: { ...node.data, runProgress: progress, runMessage: message ?? node.data.runMessage } }
@@ -760,6 +787,9 @@ async function runWorkflow() {
       )
     },
     onNodeFinish(item) {
+      if (runController.value !== controller) {
+        return
+      }
       nodes.value = nodes.value.map((node) =>
         node.id === item.nodeId
           ? {
@@ -856,8 +886,13 @@ function paste(keepExternal: boolean) {
       ? { x: pointer.value.x - origin.x, y: pointer.value.y - origin.y }
       : { x: 40, y: 40 }
   const pasted = pasteClipboard(clipboard.value, offset, keepExternal, edges.value)
-  nodes.value = [...nodes.value.map((node) => ({ ...node, selected: false })), ...pasted.nodes]
+  const pastedNodes = invalidateRunState(
+    pasted.nodes,
+    new Set(pasted.nodes.map((node) => node.id)),
+  )
+  nodes.value = [...nodes.value.map((node) => ({ ...node, selected: false })), ...pastedNodes]
   edges.value = [...edges.value, ...pasted.edges]
+  syncAllNodePorts()
 }
 
 function onNodeContext(event: NodeMouseEvent) {
@@ -1012,7 +1047,7 @@ defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
           @remove="deleteSelection(); menu.open = false"
           @collapse="menu.nodeId && toggleCollapsed(menu.nodeId); menu.open = false"
           @fit="menu.nodeId && flow.fitView({ nodes: [{ id: menu.nodeId }] }); menu.open = false"
-          @connector="addNode(registry.get('connector')!); menu.open = false"
+          @connector="registry.get('connector') && addNode(registry.get('connector')!); menu.open = false"
           @close="menu.open = false"
         />
       </div>

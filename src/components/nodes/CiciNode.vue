@@ -7,10 +7,12 @@ import { computed } from 'vue'
 import type { NodeProps } from '@xyflow/vue'
 import { COLLAPSED_IN, COLLAPSED_OUT } from '../../core/ids'
 import { useCiciContext } from '../../composables/context'
+import { detectPreviewKind, fileUrl } from '../../preview/fileValue'
 import type { CiciNodeData } from '../../types/node'
 import FieldHandle from '../fields/FieldHandle.vue'
 import FieldRow from '../fields/FieldRow.vue'
 import NodeHeader from './NodeHeader.vue'
+import PreviewPane from '../preview/PreviewPane.vue'
 
 const props = defineProps<NodeProps>()
 const nodeData = computed(() => props.data as CiciNodeData)
@@ -21,21 +23,35 @@ const template = computed(() => (node.value ? ctx.resolveNodeTemplate(node.value
 const customView = computed(() => ctx.nodeViews.value[nodeData.value.type])
 const nodeIssues = computed(() => ctx.issues.value.filter((issue) => issue.nodeId === props.id))
 const invalid = computed(() => nodeIssues.value.length > 0)
-function asImageUrl(value: unknown): string {
-  if (typeof value === 'string' && /^(data:image|https?:|blob:)/.test(value)) {
-    return value
-  }
-  if (value && typeof value === 'object' && 'url' in value) {
-    return String((value as { url: string }).url)
-  }
-  return ''
-}
 
-const imagePreview = computed(() =>
-  asImageUrl(nodeData.value.inputs.image?.value) ||
-  asImageUrl(nodeData.value.outputs.image?.value) ||
-  asImageUrl(nodeData.value.previewValue),
+const fieldShowsPreview = computed(() =>
+  (['image', 'file'] as const).some((name) => {
+    const value = nodeData.value.inputs[name]?.value
+    return Boolean(fileUrl(value) && !ctx.isConnected(props.id, name))
+  }),
 )
+
+const mediaPreview = computed(() => {
+  if (fieldShowsPreview.value) {
+    return null
+  }
+  const candidates = [
+    nodeData.value.inputs.image?.value,
+    nodeData.value.inputs.file?.value,
+    nodeData.value.outputs.image?.value,
+    nodeData.value.outputs.file?.value,
+    nodeData.value.previewValue,
+  ]
+  for (const value of candidates) {
+    const kind = detectPreviewKind(value)
+    if (kind !== 'unknown' && fileUrl(value)) {
+      return value
+    }
+  }
+  return null
+})
+
+const showPreviewPane = computed(() => Boolean(nodeData.value.preview && nodeData.value.previewValue != null))
 </script>
 
 <template>
@@ -74,7 +90,18 @@ const imagePreview = computed(() =>
         kind="input"
       />
       <component :is="customView" v-if="customView && node" :node="node" :data="nodeData" />
-      <img v-if="imagePreview" class="cici-image-preview" :src="imagePreview" alt="node preview" />
+      <PreviewPane
+        v-if="showPreviewPane"
+        compact
+        :value="nodeData.previewValue"
+        :renderers="ctx.previewRenderers.value"
+      />
+      <PreviewPane
+        v-else-if="mediaPreview"
+        compact
+        :value="mediaPreview"
+        :renderers="ctx.previewRenderers.value"
+      />
       <p v-if="nodeData.runMessage" class="cici-node__message">{{ nodeData.runMessage }}</p>
     </div>
   </div>

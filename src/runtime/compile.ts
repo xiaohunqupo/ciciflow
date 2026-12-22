@@ -12,6 +12,7 @@ export interface ExecutionNode {
   type: string
   kind?: string
   preview?: boolean
+  extra?: Record<string, unknown>
   inputs: Record<string, unknown>
 }
 
@@ -40,6 +41,7 @@ export function compileWorkflow(workflow: Pick<Workflow, 'nodes' | 'edges'>): Ex
       type: node.data.type,
       kind: node.data.kind,
       preview: Boolean(node.data.preview || node.data.kind === 'preview'),
+      extra: node.data.extra,
       inputs: Object.fromEntries(
         Object.entries(node.data.inputs).map(([name, field]) => [name, field.value]),
       ),

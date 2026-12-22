@@ -15,7 +15,10 @@ onMounted(async () => {
   try {
     const mammoth = await loadMammoth()
     const result = await mammoth.convertToHtml({ arrayBuffer: await readFileBuffer(props.url) })
-    html.value = result.value.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    html.value = result.value
+      .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+      .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/\s(href|src)\s*=\s*(['"])\s*javascript:[\s\S]*?\2/gi, '')
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   }

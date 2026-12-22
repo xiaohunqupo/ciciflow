@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MulanPSL-2.0
  */
 
+import { asFileValue, fileUrl } from '../preview/fileValue'
 import type { NodeExecutor } from './createRuntime'
 
 function asNumber(value: unknown): number {
@@ -128,24 +129,8 @@ function compareValues(operation: string, a: unknown, b: unknown): boolean {
   }
 }
 
-function imageUrl(value: unknown): string {
-  if (typeof value === 'string') {
-    return value
-  }
-  if (value && typeof value === 'object' && 'url' in value) {
-    return String((value as { url: string }).url)
-  }
-  return ''
-}
-
 function asFile(value: unknown) {
-  if (typeof value === 'string') {
-    return { url: value }
-  }
-  if (value && typeof value === 'object' && 'url' in value) {
-    return value
-  }
-  return { url: '' }
+  return asFileValue(value) ?? { url: '' }
 }
 
 function readImageSize(url: string): Promise<{ width: number; height: number }> {
@@ -303,7 +288,7 @@ export const demoExecutors: Record<string, NodeExecutor> = {
     return { item: list[position] }
   },
   image_preview: ({ image }) => ({ image }),
-  image_size: async ({ image }) => readImageSize(imageUrl(image)),
+  image_size: async ({ image }) => readImageSize(fileUrl(image)),
   any_relay: ({ value }) => ({ value }),
   preview: ({ value }) => ({ value }),
   iterate: ({ collection }) => {

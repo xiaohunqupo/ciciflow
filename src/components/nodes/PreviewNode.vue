@@ -15,9 +15,15 @@ const props = defineProps<NodeProps>()
 const nodeData = computed(() => props.data as CiciNodeData)
 const ctx = useCiciContext()
 
-const preview = computed(
-  () => nodeData.value.previewValue ?? nodeData.value.inputs.value?.value ?? nodeData.value.inputs.file?.value ?? nodeData.value.inputs.image?.value,
-)
+const preview = computed(() => {
+  if (nodeData.value.previewValue != null) {
+    return nodeData.value.previewValue
+  }
+  const inputs = Object.fromEntries(
+    Object.entries(nodeData.value.inputs).map(([name, field]) => [name, field.value]),
+  )
+  return inputs.value ?? inputs.file ?? inputs.image ?? Object.values(inputs).find((item) => item != null)
+})
 </script>
 
 <template>
@@ -30,7 +36,7 @@ const preview = computed(
           <div class="cici-field__main">
             <span class="cici-field__label">Value</span>
           </div>
-          <PreviewPane :value="preview" :renderers="ctx.previewRenderers.value" />
+          <PreviewPane compact :value="preview" :renderers="ctx.previewRenderers.value" />
         </div>
       </div>
     </div>

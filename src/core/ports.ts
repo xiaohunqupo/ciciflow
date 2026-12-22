@@ -22,7 +22,12 @@ function ensureInstances(
   return next
 }
 
-export function syncNodePorts(node: CiciNode, template: NodeTemplate, edges: CiciEdge[]): CiciNode {
+export function syncNodePorts(
+  node: CiciNode,
+  template: NodeTemplate,
+  edges: CiciEdge[],
+  options?: { preserveUnknown?: boolean },
+): CiciNode {
   const inputs = ensureInstances(template.inputs, node.data.inputs)
   const outputs = ensureInstances(template.outputs, node.data.outputs)
   const connectedInputs = new Set(
@@ -31,14 +36,15 @@ export function syncNodePorts(node: CiciNode, template: NodeTemplate, edges: Cic
   const connectedOutputs = new Set(
     edges.filter((edge) => edge.source === node.id && edge.sourceHandle).map((edge) => edge.sourceHandle as string),
   )
+  const preserveUnknown = Boolean(options?.preserveUnknown)
 
   for (const name of Object.keys(inputs)) {
-    if (!(name in template.inputs) && !connectedInputs.has(name)) {
+    if (!(name in template.inputs) && !connectedInputs.has(name) && !preserveUnknown) {
       delete inputs[name]
     }
   }
   for (const name of Object.keys(outputs)) {
-    if (!(name in template.outputs) && !connectedOutputs.has(name)) {
+    if (!(name in template.outputs) && !connectedOutputs.has(name) && !preserveUnknown) {
       delete outputs[name]
     }
   }

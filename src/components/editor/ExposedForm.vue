@@ -35,6 +35,8 @@ const rows = computed(() =>
         <FieldInput
           :template="row.template"
           :value="row.value"
+          :disabled="ctx.readonly.value || ctx.isConnected(row.node.id, row.template.name)"
+          :invalid="Boolean(ctx.fieldError(row.node.id, row.template.name))"
           @change="ctx.updateField(row.node.id, row.template.name, $event)"
         />
       </t-form-item>

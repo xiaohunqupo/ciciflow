@@ -7,9 +7,27 @@ import { onMounted, ref } from 'vue'
 import { loadExcelJs } from '../../preview/loaders'
 import { readFileBuffer } from '../../preview/fileValue'
 
-const props = defineProps<{ url: string }>()
+const props = defineProps<{ url: string; expanded?: boolean }>()
 const rows = ref<string[][]>([])
 const error = ref('')
+
+function cellText(cell: unknown): string {
+  if (cell == null) {
+    return ''
+  }
+  if (typeof cell === 'object') {
+    if ('text' in cell && (cell as { text?: unknown }).text != null) {
+      return String((cell as { text: unknown }).text)
+    }
+    if ('result' in cell && (cell as { result?: unknown }).result != null) {
+      return String((cell as { result: unknown }).result)
+    }
+    if ('richText' in cell && Array.isArray((cell as { richText?: unknown }).richText)) {
+      return (cell as { richText: Array<{ text?: string }> }).richText.map((part) => part.text ?? '').join('')
+    }
+  }
+  return String(cell)
+}
 
 onMounted(async () => {
   try {
@@ -22,11 +40,11 @@ onMounted(async () => {
     }
     const next: string[][] = []
     sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-      if (rowNumber > 50) {
+      if (rowNumber > (props.expanded ? 500 : 50)) {
         return
       }
       const values = Array.isArray(row.values) ? row.values.slice(1) : []
-      next.push(values.map((cell) => (cell == null ? '' : String(cell))))
+      next.push(values.map((cell) => cellText(cell)))
     })
     rows.value = next
   } catch (err) {

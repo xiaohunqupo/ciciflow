@@ -1,6 +1,13 @@
 /// <reference types="vite/client" />
 
+declare const __CICIFLOW_LIB__: boolean
+
 declare module 'pdfjs-dist/build/pdf.worker.min.mjs?url' {
+  const src: string
+  export default src
+}
+
+declare module '*pdfWorkerUrl' {
   const src: string
   export default src
 }

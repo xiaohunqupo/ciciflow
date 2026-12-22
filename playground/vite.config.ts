@@ -11,6 +11,9 @@ export default defineConfig({
       ciciflow: resolve(__dirname, '../src/index.ts'),
     },
   },
+  define: {
+    __CICIFLOW_LIB__: false,
+  },
   server: {
     port: 5173,
   },

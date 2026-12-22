@@ -4,17 +4,18 @@
  */
 
 import type { FieldTemplate } from '../types/field'
-import type { FileValue } from '../types/file'
+import { BUILTIN_FIELD_TYPES } from '../types/field'
 import type { CiciEdge, CiciNode, GraphIssue, NodeTemplate } from '../types/node'
 import type { FieldValidator } from '../types/extensions'
+import { asFileValue } from '../preview/fileValue'
 import { incomingEdges } from './graph'
 
 function isEmpty(value: unknown): boolean {
   return value === undefined || value === null || value === ''
 }
 
-function isFileValue(value: unknown): value is FileValue {
-  return Boolean(value && typeof value === 'object' && 'url' in value && typeof (value as FileValue).url === 'string')
+function isBuiltinType(name: string): boolean {
+  return (BUILTIN_FIELD_TYPES as readonly string[]).includes(name)
 }
 
 export function validateFieldValue(template: FieldTemplate, value: unknown): string | null {
@@ -53,11 +54,29 @@ export function validateFieldValue(template: FieldTemplate, value: unknown): str
     }
   }
   if (template.type.name === 'File' || template.type.name === 'Image') {
-    if (typeof value !== 'string' && !isFileValue(value)) {
+    if (typeof value === 'string') {
+      return value ? null : `${template.title} 必须是文件引用`
+    }
+    const file = asFileValue(value)
+    if (!file?.url) {
       return `${template.title} 必须是文件引用`
     }
   }
   return null
+}
+
+function resolveFieldError(template: FieldTemplate, value: unknown, validateField?: FieldValidator): string | null {
+  if (!validateField) {
+    return validateFieldValue(template, value)
+  }
+  const custom = validateField(template, value)
+  if (custom) {
+    return custom
+  }
+  if (!isBuiltinType(template.type.name)) {
+    return null
+  }
+  return validateFieldValue(template, value)
 }
 
 export function validateNode(
@@ -88,7 +107,7 @@ export function validateNode(
       continue
     }
     const value = node.data.inputs[field.name]?.value
-    const error = validateField?.(field, value) ?? validateFieldValue(field, value)
+    const error = resolveFieldError(field, value, validateField)
     if (error) {
       issues.push({
         id: `${node.id}:${field.name}`,
