@@ -1,0 +1,702 @@
+<!--
+  Copyright (c) 2026 ciciflow contributors
+  SPDX-License-Identifier: MulanPSL-2.0
+-->
+<script setup lang="ts">
+import { computed, markRaw, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import {
+  Background,
+  Controls,
+  MiniMap,
+  VueFlow,
+  setupVueFlow,
+  type Connection,
+  type EdgeChange,
+  type EdgeChangeset,
+  type IsValidConnection,
+  type NodeChange,
+  type NodeChangeset,
+  type NodeMouseEvent,
+} from '@xyflow/vue'
+import { copySelection, pasteClipboard, type ClipboardPayload } from '../../core/clipboard'
+import { expandConnectorDeletion, toDisplayEdges } from '../../core/collapse'
+import { fieldColor, mergeFieldTypes } from '../../core/fieldTypes'
+import { HistoryStack, type EditorSnapshot } from '../../core/history'
+import { createId } from '../../core/ids'
+import { buildNode } from '../../core/buildNode'
+import { TemplateRegistry } from '../../core/templates'
+import { validateConnection } from '../../core/validateConnection'
+import { validateNode } from '../../core/validateNode'
+import {
+  buildWorkflow,
+  createEmptyWorkflow,
+  downloadWorkflow,
+  parseWorkflow,
+} from '../../core/workflow'
+import { ciciContextKey } from '../../composables/context'
+import { createRuntime, type NodeExecutor } from '../../runtime/createRuntime'
+import { demoExecutors } from '../../runtime/demoExecutors'
+import type { FieldTypeMap } from '../../types/field'
+import type { CiciEdge, CiciNode, GraphIssue, NodeTemplate } from '../../types/node'
+import type { ExposedField, Workflow } from '../../types/workflow'
+import CiciNodeView from '../nodes/CiciNode.vue'
+import NotesNode from '../nodes/NotesNode.vue'
+import PreviewNode from '../nodes/PreviewNode.vue'
+import ConnectorNode from '../nodes/ConnectorNode.vue'
+import CollapsedEdge from '../edges/CollapsedEdge.vue'
+
+const nodeTypes = markRaw({
+  cici: markRaw(CiciNodeView),
+  notes: markRaw(NotesNode),
+  preview: markRaw(PreviewNode),
+  connector: markRaw(ConnectorNode),
+})
+const edgeTypes = markRaw({
+  collapsed: markRaw(CollapsedEdge),
+})
+import Toolbar from '../editor/Toolbar.vue'
+import NodePicker from '../editor/NodePicker.vue'
+import ContextMenu from '../editor/ContextMenu.vue'
+import IssueList from '../editor/IssueList.vue'
+import ExposedForm from '../editor/ExposedForm.vue'
+import '../../styles.css'
+
+const props = withDefaults(
+  defineProps<{
+    templates?: NodeTemplate[]
+    fieldTypes?: FieldTypeMap
+    executors?: Record<string, NodeExecutor>
+    workflow?: Workflow
+    workflowName?: string
+  }>(),
+  {
+    templates: () => [],
+    workflowName: 'Untitled',
+  },
+)
+
+const emit = defineEmits<{
+  'update:workflow': [workflow: Workflow]
+}>()
+
+const flow = setupVueFlow()
+const registry = new TemplateRegistry(props.templates)
+const fieldTypes = computed(() => mergeFieldTypes(props.fieldTypes))
+const nodes = ref<CiciNode[]>([])
+const edges = ref<CiciEdge[]>([])
+const exposedFields = ref<ExposedField[]>([])
+const warnings = ref<string[]>([])
+const showForm = ref(false)
+const pickerOpen = ref(false)
+const pickerFilter = ref<((template: NodeTemplate) => boolean) | undefined>()
+const pendingConnect = ref<Connection | null>(null)
+const pendingPoint = ref<{ x: number; y: number } | null>(null)
+const menu = ref({ open: false, x: 0, y: 0, nodeId: undefined as string | undefined })
+const clipboard = ref<ClipboardPayload | null>(null)
+const history = new HistoryStack()
+const fileInput = ref<HTMLInputElement | null>(null)
+const root = ref<HTMLElement | null>(null)
+const canvas = ref<HTMLElement | null>(null)
+const workflowName = ref(props.workflow?.name ?? props.workflowName)
+const viewport = ref(props.workflow?.viewport ?? { x: 0, y: 0, zoom: 1 })
+const edgeEpoch = ref(0)
+
+function refreshNodeInternals(ids?: string[]) {
+  const target = ids ?? nodes.value.map((node) => node.id)
+  window.setTimeout(() => {
+    if (target.length) {
+      flow.updateNodeInternals(target)
+    }
+    edgeEpoch.value += 1
+  }, 32)
+}
+
+const displayEdges = computed(() => {
+  const selected = new Set(nodes.value.filter((node) => node.selected).map((node) => node.id))
+  return toDisplayEdges(nodes.value, edges.value).map((edge) => {
+    const related = selected.size === 0 || selected.has(edge.source) || selected.has(edge.target)
+    const color = edge.data?.color ?? '#94a3b8'
+    return {
+      ...edge,
+      class: related ? '' : 'is-dimmed',
+      style: { stroke: color },
+      data: { ...edge.data, epoch: edgeEpoch.value },
+    }
+  })
+})
+
+const issues = computed<GraphIssue[]>(() => {
+  const list: GraphIssue[] = []
+  for (const node of nodes.value) {
+    list.push(...validateNode(node, registry.get(node.data.type), edges.value))
+  }
+  for (const edge of edges.value) {
+    const error = validateConnection(edge, nodes.value, edges.value.filter((item) => item.id !== edge.id), registry, edge.id)
+    if (error && !error.includes('展开')) {
+      list.push({ id: `edge:${edge.id}`, message: `连线 ${edge.id}: ${error}` })
+    }
+  }
+  return list
+})
+
+function snapshot(): EditorSnapshot {
+  return { nodes: nodes.value, edges: edges.value, exposedFields: exposedFields.value }
+}
+
+function commitHistory() {
+  history.push(snapshot())
+}
+
+function applySnapshot(next: EditorSnapshot) {
+  nodes.value = next.nodes
+  edges.value = next.edges
+  exposedFields.value = next.exposedFields
+}
+
+function emitWorkflow() {
+  emit(
+    'update:workflow',
+    buildWorkflow({
+      name: workflowName.value,
+      nodes: nodes.value,
+      edges: edges.value,
+      viewport: viewport.value,
+      exposedFields: exposedFields.value,
+    }),
+  )
+}
+
+watch([nodes, edges, exposedFields], emitWorkflow, { deep: true })
+
+watch(
+  [nodes, edges],
+  () => {
+    refreshNodeInternals()
+  },
+  { deep: true },
+)
+
+function isConnected(nodeId: string, fieldName: string) {
+  return edges.value.some((edge) => edge.target === nodeId && edge.targetHandle === fieldName)
+}
+
+function fieldError(nodeId: string, fieldName: string) {
+  return issues.value.find((issue) => issue.nodeId === nodeId && issue.fieldName === fieldName)?.message
+}
+
+function updateField(nodeId: string, fieldName: string, value: unknown) {
+  commitHistory()
+  nodes.value = nodes.value.map((node) => {
+    if (node.id !== nodeId) {
+      return node
+    }
+    return {
+      ...node,
+      data: {
+        ...node.data,
+        inputs: {
+          ...node.data.inputs,
+          [fieldName]: { name: fieldName, value },
+        },
+      },
+    }
+  })
+}
+
+function resetField(nodeId: string, fieldName: string) {
+  const node = nodes.value.find((item) => item.id === nodeId)
+  const template = node ? registry.get(node.data.type)?.inputs[fieldName] : undefined
+  updateField(nodeId, fieldName, template?.default)
+}
+
+function toggleCollapsed(nodeId: string) {
+  commitHistory()
+  nodes.value = nodes.value.map((node) =>
+    node.id === nodeId ? { ...node, data: { ...node.data, collapsed: !node.data.collapsed } } : node,
+  )
+  refreshNodeInternals([nodeId])
+}
+
+function toggleExposed(nodeId: string, fieldName: string) {
+  commitHistory()
+  const exists = exposedFields.value.some((item) => item.nodeId === nodeId && item.fieldName === fieldName)
+  exposedFields.value = exists
+    ? exposedFields.value.filter((item) => !(item.nodeId === nodeId && item.fieldName === fieldName))
+    : [...exposedFields.value, { nodeId, fieldName }]
+}
+
+function renameNode(nodeId: string, title: string) {
+  commitHistory()
+  nodes.value = nodes.value.map((node) =>
+    node.id === nodeId ? { ...node, data: { ...node.data, title } } : node,
+  )
+}
+
+provide(ciciContextKey, {
+  registry,
+  fieldTypes: mergeFieldTypes(props.fieldTypes),
+  nodes,
+  edges,
+  issues,
+  exposedFields,
+  updateField,
+  resetField,
+  toggleCollapsed,
+  toggleExposed,
+  renameNode,
+  isConnected,
+  fieldError,
+})
+
+function addNode(template: NodeTemplate, position?: { x: number; y: number }) {
+  commitHistory()
+  const offset = nodes.value.length
+  const rect = canvas.value?.getBoundingClientRect()
+  const center = flow.screenToFlowPosition({
+    x: (rect?.left ?? 0) + (rect?.width ?? 800) / 2,
+    y: (rect?.top ?? 0) + (rect?.height ?? 600) / 2,
+  })
+  const node = buildNode(
+    template,
+    position ?? {
+      x: center.x + (offset % 3) * 380 - 190,
+      y: center.y + Math.floor(offset / 3) * 340 - 80,
+    },
+  )
+  nodes.value = [...nodes.value.map((item) => ({ ...item, selected: false })), { ...node, selected: true }]
+  return node
+}
+
+function colorFor(connection: Connection): string {
+  const source = nodes.value.find((node) => node.id === connection.source)
+  const template = source ? registry.get(source.data.type) : undefined
+  const output = connection.sourceHandle ? template?.outputs[connection.sourceHandle] : undefined
+  return fieldColor(output?.type.name ?? 'Any', fieldTypes.value)
+}
+
+function onConnect(connection: Connection) {
+  const error = validateConnection(connection, nodes.value, edges.value, registry)
+  if (error) {
+    warnings.value = [error]
+    return
+  }
+  commitHistory()
+  edges.value = [
+    ...edges.value,
+    {
+      id: createId('edge'),
+      source: connection.source,
+      target: connection.target,
+      sourceHandle: connection.sourceHandle,
+      targetHandle: connection.targetHandle,
+      type: 'default',
+      data: { color: colorFor(connection) },
+    },
+  ]
+}
+
+const isValid: IsValidConnection = (connection) => {
+  const edgeId = 'id' in connection ? connection.id : undefined
+  if (edgeId) {
+    const existing =
+      displayEdges.value.find((edge) => edge.id === edgeId) ?? edges.value.find((edge) => edge.id === edgeId)
+    if (existing && existing.source === connection.source && existing.target === connection.target) {
+      return true
+    }
+  }
+  return validateConnection(connection, nodes.value, edges.value, registry, edgeId) === null
+}
+
+function onConnectStart(payload: { nodeId?: string | null; handleId?: string | null; handleType?: string | null }) {
+  pendingConnect.value = {
+    source: payload.handleType === 'source' ? payload.nodeId ?? '' : '',
+    target: payload.handleType === 'target' ? payload.nodeId ?? '' : '',
+    sourceHandle: payload.handleType === 'source' ? payload.handleId ?? null : null,
+    targetHandle: payload.handleType === 'target' ? payload.handleId ?? null : null,
+  }
+}
+
+function onConnectEnd(payload: { event: MouseEvent | TouchEvent; connectionState: { toNode?: unknown } }) {
+  const state = payload.connectionState as { toNode?: unknown; fromHandle?: { id?: string; type?: string }; fromNode?: { id: string } }
+  if (state.toNode || !pendingConnect.value) {
+    pendingConnect.value = null
+    return
+  }
+  const event = payload.event as MouseEvent
+  pendingPoint.value = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
+  const from = pendingConnect.value
+  pickerFilter.value = (template) => {
+    if (from.source && from.sourceHandle) {
+      return Object.values(template.inputs).some(
+        (input) =>
+          validateConnection(
+            {
+              source: from.source,
+              sourceHandle: from.sourceHandle,
+              target: '__candidate__',
+              targetHandle: input.name,
+            },
+            [
+              ...nodes.value,
+              {
+                id: '__candidate__',
+                type: template.kind ?? 'cici',
+                position: { x: 0, y: 0 },
+                data: {
+                  type: template.type,
+                  title: template.title,
+                  version: template.version,
+                  kind: template.kind ?? 'cici',
+                  inputs: {},
+                  outputs: {},
+                  collapsed: false,
+                },
+              },
+            ],
+            edges.value,
+            new TemplateRegistry([...registry.list(), template]),
+          ) === null,
+      )
+    }
+    return true
+  }
+  pickerOpen.value = true
+}
+
+function pickTemplate(template: NodeTemplate) {
+  const node = addNode(template, pendingPoint.value ?? undefined)
+  const pending = pendingConnect.value
+  if (pending?.source && pending.sourceHandle) {
+    const input = Object.values(template.inputs).find(
+      (field) =>
+        validateConnection(
+          { source: pending.source, sourceHandle: pending.sourceHandle, target: node.id, targetHandle: field.name },
+          nodes.value,
+          edges.value,
+          registry,
+        ) === null,
+    )
+    if (input) {
+      onConnect({
+        source: pending.source,
+        target: node.id,
+        sourceHandle: pending.sourceHandle,
+        targetHandle: input.name,
+      })
+    }
+  }
+  pickerOpen.value = false
+  pickerFilter.value = undefined
+  pendingConnect.value = null
+  pendingPoint.value = null
+}
+
+function toChangeList<T>(changes: T[] | NodeChangeset | EdgeChangeset): T[] {
+  if (Array.isArray(changes)) {
+    return changes
+  }
+  return changes.toArray() as T[]
+}
+
+function onNodesChange(changeset: NodeChange[] | NodeChangeset) {
+  const changes = toChangeList<NodeChange>(changeset)
+  const removed = new Set(changes.filter((change) => change.type === 'remove').map((change) => change.id))
+  const before = nodes.value
+  nodes.value = nodes.value
+    .map((node) => {
+      const change = changes.find((item) => 'id' in item && item.id === node.id)
+      if (!change) {
+        return node
+      }
+      if (change.type === 'position' && change.position) {
+        return { ...node, position: change.position }
+      }
+      if (change.type === 'select') {
+        return { ...node, selected: change.selected }
+      }
+      return node
+    })
+    .filter((node) => !removed.has(node.id))
+  if (removed.size) {
+    edges.value = expandConnectorDeletion(before, edges.value, removed)
+  }
+}
+
+function onEdgesChange(changeset: EdgeChange[] | EdgeChangeset) {
+  const changes = toChangeList<EdgeChange>(changeset)
+  for (const change of changes) {
+    if (change.type === 'remove') {
+      const display = displayEdges.value.find((edge) => edge.id === change.id)
+      const ids = display?.data?.underlyingIds ?? [change.id]
+      edges.value = edges.value.filter((edge) => !ids.includes(edge.id))
+    }
+    if (change.type === 'select') {
+      edges.value = edges.value.map((edge) => (edge.id === change.id ? { ...edge, selected: change.selected } : edge))
+    }
+  }
+}
+
+function deleteSelection() {
+  commitHistory()
+  const removed = new Set(nodes.value.filter((node) => node.selected).map((node) => node.id))
+  const selectedEdges = new Set(edges.value.filter((edge) => edge.selected).map((edge) => edge.id))
+  if (removed.size) {
+    const before = nodes.value
+    nodes.value = nodes.value.filter((node) => !removed.has(node.id))
+    edges.value = expandConnectorDeletion(before, edges.value, removed)
+  }
+  if (selectedEdges.size) {
+    edges.value = edges.value.filter((edge) => !selectedEdges.has(edge.id))
+  }
+}
+
+function loadWorkflow(raw: Workflow | unknown) {
+  const result = parseWorkflow(raw, registry)
+  workflowName.value = result.workflow.name
+  nodes.value = result.workflow.nodes
+  edges.value = result.workflow.edges
+  exposedFields.value = result.workflow.exposedFields
+  viewport.value = result.workflow.viewport
+  warnings.value = result.warnings
+  nextTick(() => flow.fitView())
+}
+
+function currentWorkflow() {
+  return buildWorkflow({
+    name: workflowName.value,
+    nodes: nodes.value,
+    edges: edges.value,
+    viewport: flow.getViewport(),
+    exposedFields: exposedFields.value,
+  })
+}
+
+async function runWorkflow() {
+  const runtime = createRuntime({ executors: { ...demoExecutors, ...props.executors } })
+  nodes.value = nodes.value.map((node) => ({
+    ...node,
+    data: { ...node.data, runStatus: 'idle', runMessage: undefined },
+  }))
+  const result = await runtime.run(currentWorkflow(), {
+    onNodeStart(nodeId) {
+      nodes.value = nodes.value.map((node) =>
+        node.id === nodeId ? { ...node, data: { ...node.data, runStatus: 'running' } } : node,
+      )
+    },
+    onNodeFinish(item) {
+      nodes.value = nodes.value.map((node) =>
+        node.id === item.nodeId
+          ? {
+              ...node,
+              data: {
+                ...node.data,
+                runStatus: item.status,
+                runMessage: item.error,
+                previewValue: item.outputs?.value ?? item.outputs?.image ?? item.outputs?.collection,
+              },
+            }
+          : node,
+      )
+    },
+  })
+  if (!result.ok) {
+    warnings.value = result.nodes.filter((item) => item.status === 'error').map((item) => item.error ?? '运行失败')
+  }
+}
+
+function openPicker() {
+  pickerFilter.value = undefined
+  pendingConnect.value = null
+  pendingPoint.value = null
+  pickerOpen.value = true
+}
+
+function onKey(event: KeyboardEvent) {
+  const target = event.target as HTMLElement
+  if (target.closest('input, textarea, select, [contenteditable="true"]')) {
+    return
+  }
+  if (event.key === ' ' || (event.shiftKey && event.key.toLowerCase() === 'a')) {
+    event.preventDefault()
+    openPicker()
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c') {
+    clipboard.value = copySelection(nodes.value, edges.value)
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
+    event.preventDefault()
+    paste(event.shiftKey)
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') {
+    event.preventDefault()
+    clipboard.value = copySelection(nodes.value, edges.value)
+    paste(false)
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+    event.preventDefault()
+    nodes.value = nodes.value.map((node) => ({ ...node, selected: true }))
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+    event.preventDefault()
+    const previous = history.undo(snapshot())
+    if (previous) applySnapshot(previous)
+  }
+  if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 'y' || (event.shiftKey && event.key.toLowerCase() === 'z'))) {
+    event.preventDefault()
+    const next = history.redo(snapshot())
+    if (next) applySnapshot(next)
+  }
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    deleteSelection()
+  }
+}
+
+function paste(keepExternal: boolean) {
+  if (!clipboard.value) {
+    return
+  }
+  commitHistory()
+  const pasted = pasteClipboard(clipboard.value, { x: 40, y: 40 }, keepExternal, edges.value)
+  nodes.value = [...nodes.value.map((node) => ({ ...node, selected: false })), ...pasted.nodes]
+  edges.value = [...edges.value, ...pasted.edges]
+}
+
+function onNodeContext(event: NodeMouseEvent) {
+  event.event.preventDefault()
+  const mouse = event.event as MouseEvent
+  menu.value = { open: true, x: mouse.clientX, y: mouse.clientY, nodeId: event.node.id }
+}
+
+function onPaneContext(event: MouseEvent) {
+  event.preventDefault()
+  menu.value = { open: true, x: event.clientX, y: event.clientY, nodeId: undefined }
+}
+
+function undo() {
+  const previous = history.undo(snapshot())
+  if (previous) {
+    applySnapshot(previous)
+  }
+}
+
+function redo() {
+  const next = history.redo(snapshot())
+  if (next) {
+    applySnapshot(next)
+  }
+}
+
+function focusIssue(issue: GraphIssue) {
+  if (!issue.nodeId) {
+    return
+  }
+  nodes.value = nodes.value.map((node) => ({ ...node, selected: node.id === issue.nodeId }))
+  flow.fitView({ nodes: [{ id: issue.nodeId }], padding: 0.4 })
+}
+
+async function onImportFile(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (!file) {
+    return
+  }
+  loadWorkflow(JSON.parse(await file.text()))
+}
+
+onMounted(() => {
+  if (props.workflow) {
+    loadWorkflow(props.workflow)
+  } else {
+    const empty = createEmptyWorkflow(workflowName.value)
+    workflowName.value = empty.name
+  }
+  root.value?.focus()
+})
+
+watch(
+  () => props.templates,
+  (templates) => {
+    for (const template of templates) {
+      registry.register(template)
+    }
+  },
+)
+
+onUnmounted(() => {
+  menu.value.open = false
+})
+
+defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
+</script>
+
+<template>
+  <div ref="root" class="cici-flow" tabindex="0" @keydown="onKey">
+    <Toolbar
+      :workflow-name="workflowName"
+      @add="openPicker"
+      @fit="flow.fitView()"
+      @undo="undo"
+      @redo="redo"
+      @import="fileInput?.click()"
+      @export="downloadWorkflow(currentWorkflow())"
+      @run="runWorkflow"
+      @form="showForm = !showForm"
+    />
+    <div class="cici-flow__body">
+      <div ref="canvas" class="cici-flow__canvas">
+        <VueFlow
+          class="light"
+          :class="{ 'is-connecting': Boolean(pendingConnect) }"
+          :nodes="(nodes as any)"
+          :edges="(displayEdges as any)"
+          :node-types="(nodeTypes as any)"
+          :edge-types="(edgeTypes as any)"
+          :is-valid-connection="isValid"
+          :delete-key-code="null"
+          :connection-radius="30"
+          :min-zoom="0.1"
+          :default-viewport="viewport"
+          fit-view-on-init
+          elevate-edges-on-select
+          @nodes-change="onNodesChange"
+          @edges-change="onEdgesChange"
+          @connect="onConnect"
+          @connect-start="onConnectStart"
+          @connect-end="onConnectEnd"
+          @node-context-menu="onNodeContext"
+          @pane-context-menu="onPaneContext"
+          @pane-click="menu.open = false"
+        >
+          <Background />
+          <MiniMap />
+          <Controls />
+        </VueFlow>
+        <NodePicker
+          :open="pickerOpen"
+          :templates="registry.list()"
+          :query-filter="pickerFilter"
+          @pick="pickTemplate"
+          @close="pickerOpen = false"
+        />
+        <ContextMenu
+          :open="menu.open"
+          :x="menu.x"
+          :y="menu.y"
+          :node-id="menu.nodeId"
+          @copy="clipboard = copySelection(nodes, edges); menu.open = false"
+          @paste="paste(false); menu.open = false"
+          @duplicate="clipboard = copySelection(nodes, edges); paste(false); menu.open = false"
+          @remove="deleteSelection(); menu.open = false"
+          @collapse="menu.nodeId && toggleCollapsed(menu.nodeId); menu.open = false"
+          @fit="menu.nodeId && flow.fitView({ nodes: [{ id: menu.nodeId }] }); menu.open = false"
+          @connector="addNode(registry.get('connector')!); menu.open = false"
+          @close="menu.open = false"
+        />
+      </div>
+      <div class="cici-flow__side">
+        <IssueList :issues="issues" :warnings="warnings" @focus="focusIssue" />
+        <ExposedForm v-if="showForm" />
+      </div>
+    </div>
+    <input ref="fileInput" type="file" accept="application/json" hidden @change="onImportFile" />
+  </div>
+</template>
