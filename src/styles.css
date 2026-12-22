@@ -498,6 +498,46 @@
   border-radius: var(--td-radius-default);
 }
 
+.cici-media-preview {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  margin-top: 6px;
+}
+
+.cici-doc-preview,
+.cici-table-preview,
+.cici-file-fallback {
+  margin-top: 6px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px;
+  background: var(--td-bg-color-secondarycontainer);
+  border-radius: var(--td-radius-default);
+  font-size: 12px;
+}
+
+.cici-doc-preview canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.cici-table-preview table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.cici-table-preview td {
+  border: 1px solid var(--td-component-stroke);
+  padding: 2px 6px;
+}
+
+.cici-file-fallback__meta {
+  color: var(--td-text-color-secondary);
+  margin-top: 4px;
+}
+
 .vue-flow__edge.is-dimmed .vue-flow__edge-path {
   opacity: 0.2;
 }

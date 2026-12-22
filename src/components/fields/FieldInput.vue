@@ -4,6 +4,9 @@
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useCiciContext } from '../../composables/context'
+import { resolveFieldWidget } from '../../core/fieldWidgets'
+import type { FileValue } from '../../types/file'
 import {
   Button as TButton,
   ColorPicker as TColorPicker,
@@ -28,6 +31,10 @@ const emit = defineEmits<{
 }>()
 
 const fileInput = ref<HTMLInputElement | null>(null)
+const ctx = useCiciContext()
+const widget = computed(() =>
+  resolveFieldWidget(props.template.type.name, ctx.fieldWidgets.value, ctx.fieldTypes.value),
+)
 
 const imageUrl = computed(() => {
   if (typeof props.value === 'string') {
@@ -37,6 +44,13 @@ const imageUrl = computed(() => {
     return String((props.value as { url: string }).url)
   }
   return ''
+})
+
+const fileLabel = computed(() => {
+  if (props.value && typeof props.value === 'object' && 'name' in props.value) {
+    return String((props.value as FileValue).name ?? '')
+  }
+  return imageUrl.value
 })
 
 const selectOptions = computed(() =>
@@ -67,15 +81,40 @@ function onFile(event: Event) {
     return
   }
   const reader = new FileReader()
-  reader.onload = () => emit('change', String(reader.result ?? ''))
+  reader.onload = () => {
+    const url = String(reader.result ?? '')
+    if (props.template.type.name === 'File') {
+      emit('change', { url, name: file.name, mime: file.type, size: file.size } satisfies FileValue)
+      return
+    }
+    emit('change', url)
+  }
   reader.readAsDataURL(file)
+}
+
+function onFileUrl(url: string) {
+  if (props.template.type.name === 'File') {
+    const current = props.value && typeof props.value === 'object' ? (props.value as FileValue) : undefined
+    emit('change', { url, name: current?.name, mime: current?.mime, size: current?.size } satisfies FileValue)
+    return
+  }
+  emit('change', url)
 }
 </script>
 
 <template>
   <div class="cici-field-input nodrag nowheel" :class="{ 'is-invalid': invalid, 'is-disabled': disabled }">
+    <component
+      :is="widget"
+      v-if="widget"
+      :template="template"
+      :value="value"
+      :disabled="disabled"
+      :invalid="invalid"
+      @change="emit('change', $event)"
+    />
     <t-textarea
-      v-if="template.type.name === 'String' && template.ui === 'textarea'"
+      v-else-if="template.type.name === 'String' && template.ui === 'textarea'"
       :disabled="disabled"
       :status="status"
       :value="value == null ? '' : String(value)"
@@ -145,6 +184,19 @@ function onFile(event: Event) {
       <t-button size="small" variant="outline" :disabled="disabled" @click="fileInput?.click()">选择图片</t-button>
       <input ref="fileInput" type="file" accept="image/*" hidden @change="onFile" />
       <img v-if="imageUrl" class="cici-image-preview" :src="imageUrl" alt="preview" />
+    </div>
+    <div v-else-if="template.type.name === 'File'" class="cici-image-field">
+      <t-input
+        size="small"
+        placeholder="文件 URL"
+        :disabled="disabled"
+        :status="status"
+        :value="imageUrl"
+        @change="onFileUrl(String($event ?? ''))"
+      />
+      <t-button size="small" variant="outline" :disabled="disabled" @click="fileInput?.click()">选择文件</t-button>
+      <input ref="fileInput" type="file" hidden @change="onFile" />
+      <span v-if="fileLabel" class="cici-file-fallback__meta">{{ fileLabel }}</span>
     </div>
     <t-textarea
       v-else-if="template.type.name === 'Json'"

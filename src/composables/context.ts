@@ -3,20 +3,25 @@
  * SPDX-License-Identifier: MulanPSL-2.0
  */
 
-import { inject, type InjectionKey, type Ref } from 'vue'
+import { inject, type Component, type ComputedRef, type InjectionKey, type Ref } from 'vue'
 import type { FieldTypeMap } from '../types/field'
-import type { CiciEdge, CiciNode, GraphIssue } from '../types/node'
+import type { CiciEdge, CiciNode, GraphIssue, NodeTemplate } from '../types/node'
 import type { ExposedField } from '../types/workflow'
+import type { PreviewRenderer } from '../types/preview'
 import type { TemplateRegistry } from '../core/templates'
 
 export interface CiciContext {
   registry: TemplateRegistry
-  fieldTypes: FieldTypeMap
+  fieldTypes: ComputedRef<FieldTypeMap>
+  fieldWidgets: ComputedRef<Record<string, Component>>
+  nodeViews: ComputedRef<Record<string, Component>>
+  previewRenderers: ComputedRef<PreviewRenderer[]>
   nodes: Ref<CiciNode[]>
   edges: Ref<CiciEdge[]>
   issues: Ref<GraphIssue[]>
   exposedFields: Ref<ExposedField[]>
   readonly: Ref<boolean>
+  resolveNodeTemplate: (node: CiciNode) => NodeTemplate | undefined
   updateField: (nodeId: string, fieldName: string, value: unknown) => void
   resetField: (nodeId: string, fieldName: string) => void
   toggleCollapsed: (nodeId: string) => void

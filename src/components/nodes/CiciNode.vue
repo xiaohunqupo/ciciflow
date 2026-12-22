@@ -16,7 +16,9 @@ const props = defineProps<NodeProps>()
 const nodeData = computed(() => props.data as CiciNodeData)
 const ctx = useCiciContext()
 
-const template = computed(() => ctx.registry.get(nodeData.value.type))
+const node = computed(() => ctx.nodes.value.find((item) => item.id === props.id))
+const template = computed(() => (node.value ? ctx.resolveNodeTemplate(node.value) : ctx.registry.get(nodeData.value.type)))
+const customView = computed(() => ctx.nodeViews.value[nodeData.value.type])
 const nodeIssues = computed(() => ctx.issues.value.filter((issue) => issue.nodeId === props.id))
 const invalid = computed(() => nodeIssues.value.length > 0)
 function asImageUrl(value: unknown): string {
@@ -71,6 +73,7 @@ const imagePreview = computed(() =>
         :template="field"
         kind="input"
       />
+      <component :is="customView" v-if="customView && node" :node="node" :data="nodeData" />
       <img v-if="imagePreview" class="cici-image-preview" :src="imagePreview" alt="node preview" />
       <p v-if="nodeData.runMessage" class="cici-node__message">{{ nodeData.runMessage }}</p>
     </div>

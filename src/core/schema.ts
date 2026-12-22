@@ -26,8 +26,11 @@ export const nodeDataSchema = z.object({
   outputs: z.record(z.string(), fieldInstanceSchema),
   collapsed: z.boolean().default(false),
   notes: z.string().optional(),
+  extra: z.record(z.string(), z.unknown()).optional(),
+  preview: z.boolean().optional(),
   runStatus: z.enum(['idle', 'running', 'success', 'error']).optional(),
   runMessage: z.string().optional(),
+  runProgress: z.number().optional(),
   previewValue: z.unknown().optional(),
 })
 

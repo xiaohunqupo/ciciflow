@@ -4,5 +4,8 @@
  */
 
 export * from './field'
+export * from './file'
 export * from './node'
 export * from './workflow'
+export * from './preview'
+export * from './extensions'

@@ -3,7 +3,7 @@
   SPDX-License-Identifier: MulanPSL-2.0
 -->
 <script setup lang="ts">
-import { computed, markRaw, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import { computed, markRaw, nextTick, onMounted, onUnmounted, provide, ref, watch, type Component } from 'vue'
 import {
   Background,
   Controls,
@@ -36,11 +36,15 @@ import {
   parseWorkflow,
 } from '../../core/workflow'
 import { ciciContextKey } from '../../composables/context'
+import { collectDownstream, invalidateRunState, syncNodePorts } from '../../core/ports'
 import { createRuntime, type NodeExecutor } from '../../runtime/createRuntime'
+import { pickPreviewValue } from '../../runtime/previewValue'
 import { demoExecutors } from '../../runtime/demoExecutors'
 import type { FieldTypeMap } from '../../types/field'
 import type { CiciEdge, CiciNode, GraphIssue, NodeTemplate } from '../../types/node'
 import type { ExposedField, Workflow } from '../../types/workflow'
+import type { PreviewRenderer } from '../../types/preview'
+import type { FieldValidator, TemplateResolver, TypeCompatibility } from '../../types/extensions'
 import CiciNodeView from '../nodes/CiciNode.vue'
 import NotesNode from '../nodes/NotesNode.vue'
 import PreviewNode from '../nodes/PreviewNode.vue'
@@ -67,6 +71,12 @@ const props = withDefaults(
   defineProps<{
     templates?: NodeTemplate[]
     fieldTypes?: FieldTypeMap
+    fieldWidgets?: Record<string, Component>
+    nodeViews?: Record<string, Component>
+    resolveTemplate?: TemplateResolver
+    typeCompatibility?: TypeCompatibility
+    validateField?: FieldValidator
+    previewRenderers?: PreviewRenderer[]
     executors?: Record<string, NodeExecutor>
     workflow?: Workflow
     workflowName?: string
@@ -75,6 +85,9 @@ const props = withDefaults(
   }>(),
   {
     templates: () => [],
+    fieldWidgets: () => ({}),
+    nodeViews: () => ({}),
+    previewRenderers: () => [],
     workflowName: 'Untitled',
     readonly: false,
     hideBrand: false,
@@ -88,6 +101,28 @@ const emit = defineEmits<{
 const flow = setupVueFlow()
 const registry = new TemplateRegistry(props.templates)
 const fieldTypes = computed(() => mergeFieldTypes(props.fieldTypes))
+const fieldWidgets = computed(() => props.fieldWidgets ?? {})
+const nodeViews = computed(() => props.nodeViews ?? {})
+const previewRenderers = computed(() => props.previewRenderers ?? [])
+const runController = ref<AbortController | null>(null)
+
+function resolveNodeTemplate(node: CiciNode): NodeTemplate | undefined {
+  return registry.resolve(node)
+}
+
+function syncRegistryExtensions() {
+  registry.resolveTemplate = props.resolveTemplate
+  registry.typeCompatibility = props.typeCompatibility
+}
+
+function syncAllNodePorts() {
+  nodes.value = nodes.value.map((node) => {
+    const template = resolveNodeTemplate(node)
+    return template ? syncNodePorts(node, template, edges.value) : node
+  })
+}
+
+syncRegistryExtensions()
 const nodes = ref<CiciNode[]>([])
 const edges = ref<CiciEdge[]>([])
 const exposedFields = ref<ExposedField[]>([])
@@ -137,10 +172,17 @@ const displayEdges = computed(() => {
 const issues = computed<GraphIssue[]>(() => {
   const list: GraphIssue[] = []
   for (const node of nodes.value) {
-    list.push(...validateNode(node, registry.get(node.data.type), edges.value))
+    list.push(...validateNode(node, resolveNodeTemplate(node), edges.value, props.validateField))
   }
   for (const edge of edges.value) {
-    const error = validateConnection(edge, nodes.value, edges.value.filter((item) => item.id !== edge.id), registry, edge.id)
+    const error = validateConnection(
+      edge,
+      nodes.value,
+      edges.value.filter((item) => item.id !== edge.id),
+      registry,
+      edge.id,
+      { typeCompatibility: props.typeCompatibility },
+    )
     if (error && !error.includes('展开')) {
       list.push({ id: `edge:${edge.id}`, message: `连线 ${edge.id}: ${error}` })
     }
@@ -196,6 +238,16 @@ function fieldError(nodeId: string, fieldName: string) {
   return issues.value.find((issue) => issue.nodeId === nodeId && issue.fieldName === fieldName)?.message
 }
 
+function invalidateFrom(nodeIds: string[]) {
+  const affected = new Set<string>()
+  for (const nodeId of nodeIds) {
+    for (const id of collectDownstream(nodeId, edges.value)) {
+      affected.add(id)
+    }
+  }
+  nodes.value = invalidateRunState(nodes.value, affected)
+}
+
 function updateField(nodeId: string, fieldName: string, value: unknown) {
   if (readonly.value) {
     return
@@ -216,6 +268,8 @@ function updateField(nodeId: string, fieldName: string, value: unknown) {
       },
     }
   })
+  syncAllNodePorts()
+  invalidateFrom([nodeId])
 }
 
 function resetField(nodeId: string, fieldName: string) {
@@ -223,7 +277,7 @@ function resetField(nodeId: string, fieldName: string) {
     return
   }
   const node = nodes.value.find((item) => item.id === nodeId)
-  const template = node ? registry.get(node.data.type)?.inputs[fieldName] : undefined
+  const template = node ? resolveNodeTemplate(node)?.inputs[fieldName] : undefined
   updateField(nodeId, fieldName, template?.default)
 }
 
@@ -261,12 +315,16 @@ function renameNode(nodeId: string, title: string) {
 
 provide(ciciContextKey, {
   registry,
-  fieldTypes: mergeFieldTypes(props.fieldTypes),
+  fieldTypes,
+  fieldWidgets,
+  nodeViews,
+  previewRenderers,
   nodes,
   edges,
   issues,
   exposedFields,
   readonly,
+  resolveNodeTemplate,
   updateField,
   resetField,
   toggleCollapsed,
@@ -300,7 +358,7 @@ function addNode(template: NodeTemplate, position?: { x: number; y: number }) {
 
 function colorFor(connection: Connection): string {
   const source = nodes.value.find((node) => node.id === connection.source)
-  const template = source ? registry.get(source.data.type) : undefined
+  const template = source ? resolveNodeTemplate(source) : undefined
   const output = connection.sourceHandle ? template?.outputs[connection.sourceHandle] : undefined
   return fieldColor(output?.type.name ?? 'Any', fieldTypes.value)
 }
@@ -309,7 +367,9 @@ function onConnect(connection: Connection) {
   if (readonly.value) {
     return
   }
-  const error = validateConnection(connection, nodes.value, edges.value, registry)
+  const error = validateConnection(connection, nodes.value, edges.value, registry, undefined, {
+    typeCompatibility: props.typeCompatibility,
+  })
   if (error) {
     warnings.value = [error]
     return
@@ -327,6 +387,9 @@ function onConnect(connection: Connection) {
       data: { color: colorFor(connection) },
     },
   ]
+  if (connection.target) {
+    invalidateFrom([connection.target])
+  }
 }
 
 const isValid: IsValidConnection = (connection) => {
@@ -338,7 +401,9 @@ const isValid: IsValidConnection = (connection) => {
       return true
     }
   }
-  return validateConnection(connection, nodes.value, edges.value, registry, edgeId) === null
+  return validateConnection(connection, nodes.value, edges.value, registry, edgeId, {
+    typeCompatibility: props.typeCompatibility,
+  }) === null
 }
 
 function onConnectStart(payload: { nodeId?: string | null; handleId?: string | null; handleType?: string | null }) {
@@ -373,7 +438,7 @@ function candidateNode(template: NodeTemplate): CiciNode {
 function connectToNode(nodeId: string) {
   const pending = pendingConnect.value
   const node = nodes.value.find((item) => item.id === nodeId)
-  const template = node ? registry.get(node.data.type) : undefined
+  const template = node ? resolveNodeTemplate(node) : undefined
   if (!pending || !node || !template) {
     return
   }
@@ -488,7 +553,9 @@ function onReconnect(payload: EdgeReconnectEvent) {
     return
   }
   const connection = payload.connection
-  const error = validateConnection(connection, nodes.value, edges.value, registry, edgeId)
+  const error = validateConnection(connection, nodes.value, edges.value, registry, edgeId, {
+    typeCompatibility: props.typeCompatibility,
+  })
   if (error) {
     warnings.value = [error]
     return
@@ -612,7 +679,11 @@ function onEdgesChange(changeset: EdgeChange[] | EdgeChangeset) {
       }
       const display = displayEdges.value.find((edge) => edge.id === change.id)
       const ids = display?.data?.underlyingIds ?? [change.id]
+      const targetId = display?.target
       edges.value = edges.value.filter((edge) => !ids.includes(edge.id))
+      if (targetId) {
+        invalidateFrom([targetId])
+      }
     }
     if (change.type === 'select') {
       edges.value = edges.value.map((edge) => (edge.id === change.id ? { ...edge, selected: change.selected } : edge))
@@ -633,18 +704,25 @@ function deleteSelection() {
     edges.value = expandConnectorDeletion(before, edges.value, removed)
   }
   if (selectedEdges.size) {
+    const targets = edges.value.filter((edge) => selectedEdges.has(edge.id)).map((edge) => edge.target)
     edges.value = edges.value.filter((edge) => !selectedEdges.has(edge.id))
+    invalidateFrom(targets)
   }
 }
 
 function loadWorkflow(raw: Workflow | unknown) {
-  const result = parseWorkflow(raw, registry)
+  syncRegistryExtensions()
+  const result = parseWorkflow(raw, registry, {
+    resolveTemplate: props.resolveTemplate,
+    typeCompatibility: props.typeCompatibility,
+  })
   workflowName.value = result.workflow.name
   nodes.value = result.workflow.nodes
   edges.value = result.workflow.edges
   exposedFields.value = result.workflow.exposedFields
   viewport.value = result.workflow.viewport
   warnings.value = result.warnings
+  syncAllNodePorts()
   nextTick(() => flow.fitView())
 }
 
@@ -659,15 +737,26 @@ function currentWorkflow() {
 }
 
 async function runWorkflow() {
+  runController.value?.abort()
+  const controller = new AbortController()
+  runController.value = controller
   const runtime = createRuntime({ executors: { ...demoExecutors, ...props.executors } })
   nodes.value = nodes.value.map((node) => ({
     ...node,
-    data: { ...node.data, runStatus: 'idle', runMessage: undefined },
+    data: { ...node.data, runStatus: 'idle', runMessage: undefined, runProgress: undefined },
   }))
   const result = await runtime.run(currentWorkflow(), {
+    signal: controller.signal,
     onNodeStart(nodeId) {
       nodes.value = nodes.value.map((node) =>
-        node.id === nodeId ? { ...node, data: { ...node.data, runStatus: 'running' } } : node,
+        node.id === nodeId ? { ...node, data: { ...node.data, runStatus: 'running', runProgress: undefined } } : node,
+      )
+    },
+    onNodeProgress(nodeId, progress, message) {
+      nodes.value = nodes.value.map((node) =>
+        node.id === nodeId
+          ? { ...node, data: { ...node.data, runProgress: progress, runMessage: message ?? node.data.runMessage } }
+          : node,
       )
     },
     onNodeFinish(item) {
@@ -679,13 +768,17 @@ async function runWorkflow() {
                 ...node.data,
                 runStatus: item.status,
                 runMessage: item.error,
-                previewValue: item.outputs?.value ?? item.outputs?.image ?? item.outputs?.collection,
+                runProgress: undefined,
+                previewValue: pickPreviewValue(item.outputs),
               },
             }
           : node,
       )
     },
   })
+  if (runController.value === controller) {
+    runController.value = null
+  }
   if (!result.ok) {
     warnings.value = result.nodes.filter((item) => item.status === 'error').map((item) => item.error ?? '运行失败')
   }
@@ -830,11 +923,22 @@ watch(
     for (const template of templates) {
       registry.register(template)
     }
+    syncAllNodePorts()
+  },
+)
+
+watch(
+  () => [props.resolveTemplate, props.typeCompatibility] as const,
+  () => {
+    syncRegistryExtensions()
+    syncAllNodePorts()
+    refreshNodeInternals()
   },
 )
 
 onUnmounted(() => {
   menu.value.open = false
+  runController.value?.abort()
 })
 
 defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })

@@ -10,6 +10,8 @@ import type { Workflow } from '../types/workflow'
 export interface ExecutionNode {
   id: string
   type: string
+  kind?: string
+  preview?: boolean
   inputs: Record<string, unknown>
 }
 
@@ -36,6 +38,8 @@ export function compileWorkflow(workflow: Pick<Workflow, 'nodes' | 'edges'>): Ex
     .map((node) => ({
       id: node.id,
       type: node.data.type,
+      kind: node.data.kind,
+      preview: Boolean(node.data.preview || node.data.kind === 'preview'),
       inputs: Object.fromEntries(
         Object.entries(node.data.inputs).map(([name, field]) => [name, field.value]),
       ),

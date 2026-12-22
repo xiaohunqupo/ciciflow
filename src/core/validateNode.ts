@@ -4,11 +4,17 @@
  */
 
 import type { FieldTemplate } from '../types/field'
+import type { FileValue } from '../types/file'
 import type { CiciEdge, CiciNode, GraphIssue, NodeTemplate } from '../types/node'
+import type { FieldValidator } from '../types/extensions'
 import { incomingEdges } from './graph'
 
 function isEmpty(value: unknown): boolean {
   return value === undefined || value === null || value === ''
+}
+
+function isFileValue(value: unknown): value is FileValue {
+  return Boolean(value && typeof value === 'object' && 'url' in value && typeof (value as FileValue).url === 'string')
 }
 
 export function validateFieldValue(template: FieldTemplate, value: unknown): string | null {
@@ -46,6 +52,11 @@ export function validateFieldValue(template: FieldTemplate, value: unknown): str
       return `${template.title} 不是合法 JSON`
     }
   }
+  if (template.type.name === 'File' || template.type.name === 'Image') {
+    if (typeof value !== 'string' && !isFileValue(value)) {
+      return `${template.title} 必须是文件引用`
+    }
+  }
   return null
 }
 
@@ -53,6 +64,7 @@ export function validateNode(
   node: CiciNode,
   template: NodeTemplate | undefined,
   edges: CiciEdge[],
+  validateField?: FieldValidator,
 ): GraphIssue[] {
   const issues: GraphIssue[] = []
   if (!template) {
@@ -76,7 +88,7 @@ export function validateNode(
       continue
     }
     const value = node.data.inputs[field.name]?.value
-    const error = validateFieldValue(field, value)
+    const error = validateField?.(field, value) ?? validateFieldValue(field, value)
     if (error) {
       issues.push({
         id: `${node.id}:${field.name}`,

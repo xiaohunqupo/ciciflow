@@ -4,13 +4,20 @@
  */
 
 import type { CiciEdge, CiciNode } from '../types/node'
+import type { TemplateResolver, TypeCompatibility } from '../types/extensions'
 import type { ExposedField, Workflow, WorkflowLoadResult, WorkflowViewport } from '../types/workflow'
 import { WORKFLOW_SCHEMA_VERSION } from '../types/workflow'
 import { cloneData } from './clone'
 import { DRAG_HANDLE_CLASS } from './ids'
+import { syncNodePorts } from './ports'
 import { workflowSchema } from './schema'
 import type { TemplateRegistry } from './templates'
 import { validateConnection } from './validateConnection'
+
+export interface ParseWorkflowOptions {
+  resolveTemplate?: TemplateResolver
+  typeCompatibility?: TypeCompatibility
+}
 
 export function createEmptyWorkflow(name = 'Untitled'): Workflow {
   return {
@@ -39,6 +46,8 @@ function sanitizeNode(node: CiciNode): CiciNode {
       outputs: cloneData(node.data.outputs),
       collapsed: Boolean(node.data.collapsed),
       notes: node.data.notes,
+      extra: node.data.extra ? cloneData(node.data.extra) : undefined,
+      preview: node.data.preview,
     },
   }
 }
@@ -80,10 +89,36 @@ export function serializeWorkflow(workflow: Workflow): string {
   return JSON.stringify(workflow, null, 2)
 }
 
-export function parseWorkflow(raw: unknown, registry: TemplateRegistry): WorkflowLoadResult {
+export function parseWorkflow(
+  raw: unknown,
+  registry: TemplateRegistry,
+  options?: ParseWorkflowOptions,
+): WorkflowLoadResult {
   const parsed = workflowSchema.parse(typeof raw === 'string' ? JSON.parse(raw) : raw)
   const warnings: string[] = []
-  const nodes = parsed.nodes.map((node) => ({
+  const previousResolver = registry.resolveTemplate
+  const previousCompatibility = registry.typeCompatibility
+  if (options?.resolveTemplate) {
+    registry.resolveTemplate = options.resolveTemplate
+  }
+  if (options?.typeCompatibility) {
+    registry.typeCompatibility = options.typeCompatibility
+  }
+  try {
+    return parseWorkflowBody(parsed, registry, options, warnings)
+  } finally {
+    registry.resolveTemplate = previousResolver
+    registry.typeCompatibility = previousCompatibility
+  }
+}
+
+function parseWorkflowBody(
+  parsed: ReturnType<typeof workflowSchema.parse>,
+  registry: TemplateRegistry,
+  options: ParseWorkflowOptions | undefined,
+  warnings: string[],
+): WorkflowLoadResult {
+  let nodes: CiciNode[] = parsed.nodes.map((node) => ({
     ...node,
     dragHandle: node.dragHandle ?? `.${DRAG_HANDLE_CLASS}`,
     data: {
@@ -92,6 +127,10 @@ export function parseWorkflow(raw: unknown, registry: TemplateRegistry): Workflo
       runStatus: 'idle' as const,
     },
   }))
+  nodes = nodes.map((node) => {
+    const template = registry.resolve(node)
+    return template ? syncNodePorts(node, template, parsed.edges) : node
+  })
 
   const kept: CiciEdge[] = []
   for (const edge of parsed.edges) {
@@ -101,21 +140,34 @@ export function parseWorkflow(raw: unknown, registry: TemplateRegistry): Workflo
       warnings.push(`已丢弃无效连线 ${edge.id}：节点不存在`)
       continue
     }
-    const sourceTemplate = registry.get(source.data.type)
-    const targetTemplate = registry.get(target.data.type)
+    const sourceTemplate = registry.resolve(source)
+    const targetTemplate = registry.resolve(target)
     if (!sourceTemplate || !targetTemplate) {
       warnings.push(`已丢弃无效连线 ${edge.id}：节点模板不存在`)
       continue
     }
-    if (edge.sourceHandle && !(edge.sourceHandle in sourceTemplate.outputs) && edge.sourceHandle !== '__collapsed_out') {
+    const sourceHandleOk =
+      !edge.sourceHandle ||
+      edge.sourceHandle in sourceTemplate.outputs ||
+      edge.sourceHandle in source.data.outputs ||
+      edge.sourceHandle === '__collapsed_out'
+    const targetHandleOk =
+      !edge.targetHandle ||
+      edge.targetHandle in targetTemplate.inputs ||
+      edge.targetHandle in target.data.inputs ||
+      edge.targetHandle === '__collapsed_in'
+    if (!sourceHandleOk) {
       warnings.push(`已丢弃无效连线 ${edge.id}：输出端口不存在`)
       continue
     }
-    if (edge.targetHandle && !(edge.targetHandle in targetTemplate.inputs) && edge.targetHandle !== '__collapsed_in') {
+    if (!targetHandleOk) {
       warnings.push(`已丢弃无效连线 ${edge.id}：输入端口不存在`)
       continue
     }
-    const error = validateConnection(edge, nodes, kept, registry)
+    const error = validateConnection(edge, nodes, kept, registry, undefined, {
+      typeCompatibility: options?.typeCompatibility ?? registry.typeCompatibility,
+      allowUnresolvedHandles: true,
+    })
     if (error && sourceTemplate && targetTemplate) {
       // Keep structurally valid edges even if currently collapsed; type errors still drop.
       if (error.includes('展开')) {

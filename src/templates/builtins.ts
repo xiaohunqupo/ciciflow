@@ -43,6 +43,7 @@ export const utilityTemplates: NodeTemplate[] = [
     description: '预览最近一次输出',
     category: 'Utility',
     kind: 'preview',
+    preview: true,
     tags: ['preview'],
     inputs: {
       value: { title: 'Value', type: 'Any', required: false, cardinality: 'SINGLE_OR_COLLECTION' },
@@ -197,6 +198,19 @@ const primitiveTemplates: NodeTemplate[] = [
     },
     outputs: {
       image: { title: 'Image', type: 'Image' },
+    },
+  }),
+  defineNodeTemplate({
+    type: 'file_input',
+    title: 'File Input',
+    description: '输入文件 URL 或本地文件',
+    category: 'Primitives',
+    tags: ['file', 'input', 'primitive'],
+    inputs: {
+      file: { title: 'File', type: 'File', required: false },
+    },
+    outputs: {
+      file: { title: 'File', type: 'File' },
     },
   }),
   defineNodeTemplate({
@@ -699,6 +713,7 @@ const imageTemplates: NodeTemplate[] = [
     title: 'Image Preview',
     description: '预览图片',
     category: 'Image',
+    preview: true,
     tags: ['image', 'preview'],
     inputs: {
       image: { title: 'Image', type: 'Image', required: true },

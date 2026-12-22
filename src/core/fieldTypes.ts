@@ -13,6 +13,7 @@ export const DEFAULT_FIELD_TYPES: FieldTypeMap = {
   Enum: { name: 'Enum', color: '#3b82f6', stateful: true },
   Color: { name: 'Color', color: '#f9a8d4', stateful: true },
   Image: { name: 'Image', color: '#a855f7', stateful: true },
+  File: { name: 'File', color: '#0ea5e9', stateful: true },
   Json: { name: 'Json', color: '#14b8a6', stateful: true },
   Any: { name: 'Any', color: '#94a3b8', stateful: false },
 }

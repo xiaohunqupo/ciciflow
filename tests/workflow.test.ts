@@ -77,6 +77,7 @@ describe('workflow serde', () => {
         'integer_range',
         'random_range',
         'image_size',
+        'file_input',
       ]),
     )
     expect(new Set(demoTemplates.map((template) => template.category))).toEqual(

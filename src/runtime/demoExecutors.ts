@@ -138,6 +138,16 @@ function imageUrl(value: unknown): string {
   return ''
 }
 
+function asFile(value: unknown) {
+  if (typeof value === 'string') {
+    return { url: value }
+  }
+  if (value && typeof value === 'object' && 'url' in value) {
+    return value
+  }
+  return { url: '' }
+}
+
 function readImageSize(url: string): Promise<{ width: number; height: number }> {
   return new Promise((resolve, reject) => {
     if (!url) {
@@ -181,6 +191,7 @@ export const demoExecutors: Record<string, NodeExecutor> = {
   boolean_input: ({ value }) => ({ value: asBoolean(value) }),
   color_input: ({ value }) => ({ value: asString(value || '#000000') }),
   image_input: ({ image }) => ({ image }),
+  file_input: ({ file }) => ({ file: asFile(file) }),
   string_collection: ({ values }) => ({ collection: parseJsonList(values).map((item) => asString(item)) }),
   integer_collection: ({ values }) => ({ collection: parseJsonList(values).map((item) => asInteger(item)) }),
   number_list: ({ values }) => ({ collection: parseJsonList(values).map((item) => asNumber(item)) }),

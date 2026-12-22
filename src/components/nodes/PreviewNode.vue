@@ -5,21 +5,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { NodeProps } from '@xyflow/vue'
+import { useCiciContext } from '../../composables/context'
 import type { CiciNodeData } from '../../types/node'
 import FieldHandle from '../fields/FieldHandle.vue'
 import NodeHeader from './NodeHeader.vue'
+import PreviewPane from '../preview/PreviewPane.vue'
 
 const props = defineProps<NodeProps>()
 const nodeData = computed(() => props.data as CiciNodeData)
+const ctx = useCiciContext()
 
-const preview = computed(() => nodeData.value.previewValue ?? nodeData.value.inputs.value?.value)
-const imageUrl = computed(() => (typeof preview.value === 'string' && /^(data:image|https?:|blob:)/.test(preview.value) ? preview.value : ''))
-const text = computed(() => {
-  if (preview.value == null) {
-    return ''
-  }
-  return typeof preview.value === 'string' ? preview.value : JSON.stringify(preview.value, null, 2)
-})
+const preview = computed(
+  () => nodeData.value.previewValue ?? nodeData.value.inputs.value?.value ?? nodeData.value.inputs.file?.value ?? nodeData.value.inputs.image?.value,
+)
 </script>
 
 <template>
@@ -32,9 +30,7 @@ const text = computed(() => {
           <div class="cici-field__main">
             <span class="cici-field__label">Value</span>
           </div>
-          <img v-if="imageUrl" class="cici-image-preview" :src="imageUrl" alt="preview" />
-          <pre v-else-if="text" class="cici-preview__text">{{ text }}</pre>
-          <p v-else class="cici-preview__empty">运行后显示输出</p>
+          <PreviewPane :value="preview" :renderers="ctx.previewRenderers.value" />
         </div>
       </div>
     </div>

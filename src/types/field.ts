@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: MulanPSL-2.0
  */
 
+import type { Component } from 'vue'
+
 export const CARDINALITIES = ['SINGLE', 'COLLECTION', 'SINGLE_OR_COLLECTION'] as const
 export type Cardinality = (typeof CARDINALITIES)[number]
 
@@ -14,6 +16,7 @@ export const BUILTIN_FIELD_TYPES = [
   'Enum',
   'Color',
   'Image',
+  'File',
   'Json',
   'Any',
 ] as const
@@ -55,6 +58,7 @@ export interface FieldTypeDefinition {
   name: string
   color: string
   stateful: boolean
+  widget?: Component
 }
 
 export type FieldTypeMap = Record<string, FieldTypeDefinition>

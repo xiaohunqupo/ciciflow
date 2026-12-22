@@ -14,7 +14,7 @@ const rows = computed(() =>
   ctx.exposedFields.value
     .map((item) => {
       const node = ctx.nodes.value.find((entry) => entry.id === item.nodeId)
-      const template = node ? ctx.registry.get(node.data.type)?.inputs[item.fieldName] : undefined
+      const template = node ? ctx.resolveNodeTemplate(node)?.inputs[item.fieldName] : undefined
       return node && template
         ? {
             node,

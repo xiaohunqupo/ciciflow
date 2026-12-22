@@ -32,7 +32,10 @@ const props = withDefaults(
 const ctx = useCiciContext()
 const renaming = ref(false)
 const draft = ref('')
-const template = computed(() => ctx.registry.get(props.data.type))
+const template = computed(() => {
+  const node = ctx.nodes.value.find((item) => item.id === props.id)
+  return node ? ctx.resolveNodeTemplate(node) : ctx.registry.get(props.data.type)
+})
 const issues = computed(() => ctx.issues.value.filter((issue) => issue.nodeId === props.id))
 
 const status = computed(() => {

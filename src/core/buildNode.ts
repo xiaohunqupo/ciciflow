@@ -37,6 +37,7 @@ export function buildNode(
       outputs: instancesFrom(template.outputs),
       collapsed: false,
       notes: template.kind === 'notes' ? '' : undefined,
+      preview: template.preview ?? template.kind === 'preview',
       runStatus: 'idle',
     },
   }

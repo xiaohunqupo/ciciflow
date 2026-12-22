@@ -4,7 +4,8 @@
  */
 
 import type { FieldConstraints, FieldTemplate, FieldUIComponent } from '../types/field'
-import type { NodeKind, NodeTemplate } from '../types/node'
+import type { CiciNode, NodeKind, NodeTemplate } from '../types/node'
+import type { TemplateResolver, TypeCompatibility } from '../types/extensions'
 import { fieldType, isStatefulType, mergeFieldTypes } from './fieldTypes'
 import type { FieldTypeMap } from '../types/field'
 
@@ -28,6 +29,7 @@ export interface NodeTemplateSpec {
   tags?: string[]
   version?: string
   kind?: NodeKind
+  preview?: boolean
   inputs?: Record<string, FieldSpec>
   outputs?: Record<string, FieldSpec>
 }
@@ -70,6 +72,7 @@ export function defineNodeTemplate(spec: NodeTemplateSpec, fieldTypes?: FieldTyp
     tags: spec.tags ?? [],
     version: spec.version ?? '1.0.0',
     kind: spec.kind ?? 'cici',
+    preview: spec.preview ?? spec.kind === 'preview',
     inputs,
     outputs,
   }
@@ -77,6 +80,8 @@ export function defineNodeTemplate(spec: NodeTemplateSpec, fieldTypes?: FieldTyp
 
 export class TemplateRegistry {
   readonly templates = new Map<string, NodeTemplate>()
+  resolveTemplate?: TemplateResolver
+  typeCompatibility?: TypeCompatibility
 
   constructor(templates: NodeTemplate[] = []) {
     for (const template of templates) {
@@ -90,6 +95,14 @@ export class TemplateRegistry {
 
   get(type: string): NodeTemplate | undefined {
     return this.templates.get(type)
+  }
+
+  resolve(node: CiciNode): NodeTemplate | undefined {
+    const base = this.get(node.data.type)
+    if (!base) {
+      return undefined
+    }
+    return this.resolveTemplate ? this.resolveTemplate(node, base) : base
   }
 
   list(): NodeTemplate[] {

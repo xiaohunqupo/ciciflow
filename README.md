@@ -24,7 +24,9 @@ const workflow = ref<Workflow>()
 </template>
 ```
 
-宿主通过 `templates` 注册节点，通过 `fieldTypes` 扩展字段类型，通过 `createRuntime({ executors })` 注册节点执行函数。`demoTemplates` 提供原语、运算、文本、逻辑、集合、图片和效用节点，宿主可以只注册自己的节点。
+宿主通过 `templates` 注册节点，通过 `fieldTypes` / `fieldWidgets` 扩展字段类型和控件，通过 `nodeViews` 扩展节点正文，通过 `resolveTemplate` 提供实例级端口，通过 `typeCompatibility` 和 `validateField` 扩展校验，通过 `previewRenderers` 扩展预览，通过 `createRuntime({ executors })` 注册节点执行函数。`demoTemplates` 提供原语、运算、文本、逻辑、集合、图片、文件和效用节点，宿主可以只注册自己的节点。
+
+预览节点可显示图片、音频、视频、文本、JSON、CSV。PDF、Word（docx）、Excel（xlsx）在真正预览时才加载 `pdfjs-dist`、`mammoth`、`exceljs`。这三项是可选依赖。
 
 ## 开发
 

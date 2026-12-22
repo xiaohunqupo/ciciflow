@@ -5,10 +5,18 @@
 
 import type { Workflow } from '../types/workflow'
 import { compileWorkflow, type ExecutionGraph } from './compile'
+import { isPreviewNode, pickPreviewValue } from './previewValue'
+
+export interface NodeExecutorContext {
+  nodeId: string
+  type: string
+  signal?: AbortSignal
+  onProgress?: (progress: number, message?: string) => void
+}
 
 export type NodeExecutor = (
   inputs: Record<string, unknown>,
-  context: { nodeId: string; type: string },
+  context: NodeExecutorContext,
 ) => Record<string, unknown> | Promise<Record<string, unknown>>
 
 export interface RuntimeNodeResult {
@@ -28,7 +36,12 @@ export interface RuntimeResult {
 
 export interface RuntimeHooks {
   onNodeStart?: (nodeId: string) => void
+  onNodeProgress?: (nodeId: string, progress: number, message?: string) => void
   onNodeFinish?: (result: RuntimeNodeResult) => void
+}
+
+export interface RuntimeRunOptions extends RuntimeHooks {
+  signal?: AbortSignal
 }
 
 function incoming(graph: ExecutionGraph, nodeId: string) {
@@ -73,6 +86,12 @@ function findBody(graph: ExecutionGraph, iterateId: string): { body: Set<string>
   return { body, collectIds }
 }
 
+function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted) {
+    throw new Error('运行已取消')
+  }
+}
+
 export function createRuntime(options: { executors: Record<string, NodeExecutor> }) {
   async function runNode(
     graph: ExecutionGraph,
@@ -80,25 +99,32 @@ export function createRuntime(options: { executors: Record<string, NodeExecutor>
     values: Record<string, Record<string, unknown>>,
     results: RuntimeNodeResult[],
     preview: Record<string, unknown>,
-    hooks?: RuntimeHooks,
+    hooks?: RuntimeRunOptions,
   ): Promise<void> {
     const node = graph.nodes.find((item) => item.id === nodeId)
     if (!node) {
       return
     }
+    throwIfAborted(hooks?.signal)
     hooks?.onNodeStart?.(nodeId)
     const executor = options.executors[node.type]
     const inputs = resolveInputs(graph, nodeId, node.inputs, values)
     try {
-      if (!executor && node.type !== 'preview') {
+      if (!executor && !isPreviewNode(node)) {
         throw new Error(`未注册执行器：${node.type}`)
       }
       const outputs = executor
-        ? await executor(inputs, { nodeId, type: node.type })
-        : { value: inputs.value }
+        ? await executor(inputs, {
+            nodeId,
+            type: node.type,
+            signal: hooks?.signal,
+            onProgress: (progress, message) => hooks?.onNodeProgress?.(nodeId, progress, message),
+          })
+        : { value: inputs.value ?? inputs.file ?? inputs.image }
+      throwIfAborted(hooks?.signal)
       values[nodeId] = outputs
-      if (node.type === 'preview' || node.type === 'image_preview') {
-        preview[nodeId] = outputs.value ?? outputs.image ?? inputs.value ?? inputs.image
+      if (isPreviewNode(node)) {
+        preview[nodeId] = pickPreviewValue(outputs, inputs)
       }
       const result: RuntimeNodeResult = { nodeId, type: node.type, status: 'success', outputs }
       results.push(result)
@@ -116,7 +142,7 @@ export function createRuntime(options: { executors: Record<string, NodeExecutor>
     }
   }
 
-  async function run(workflow: Workflow, hooks?: RuntimeHooks): Promise<RuntimeResult> {
+  async function run(workflow: Workflow, hooks?: RuntimeRunOptions): Promise<RuntimeResult> {
     const graph = compileWorkflow(workflow)
     const values: Record<string, Record<string, unknown>> = {}
     const results: RuntimeNodeResult[] = []
@@ -142,6 +168,7 @@ export function createRuntime(options: { executors: Record<string, NodeExecutor>
     const pending = new Set(graph.nodes.map((node) => node.id))
     try {
       while (pending.size) {
+        throwIfAborted(hooks?.signal)
         const ready = [...pending].filter((id) => {
           if (deferred.has(id)) {
             return false
@@ -170,6 +197,7 @@ export function createRuntime(options: { executors: Record<string, NodeExecutor>
               buckets.set(collectId, [])
             }
             for (let index = 0; index < collection.length; index += 1) {
+              throwIfAborted(hooks?.signal)
               values[id] = {
                 item: collection[index],
                 index,

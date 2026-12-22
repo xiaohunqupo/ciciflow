@@ -19,7 +19,18 @@ export default defineConfig({
       fileName: (format) => (format === 'es' ? 'ciciflow.js' : 'ciciflow.cjs'),
     },
     rollupOptions: {
-      external: ['vue', '@xyflow/vue', 'tdesign-vue-next', 'tdesign-icons-vue-next', /^tdesign-vue-next\//, /^tdesign-icons-vue-next\//],
+      external: [
+        'vue',
+        '@xyflow/vue',
+        'tdesign-vue-next',
+        'tdesign-icons-vue-next',
+        'pdfjs-dist',
+        'mammoth',
+        'exceljs',
+        /^tdesign-vue-next\//,
+        /^tdesign-icons-vue-next\//,
+        /^pdfjs-dist\//,
+      ],
       output: {
         globals: {
           vue: 'Vue',

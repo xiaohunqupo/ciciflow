@@ -16,6 +16,7 @@ export interface NodeTemplate {
   tags: string[]
   version: string
   kind?: NodeKind
+  preview?: boolean
   inputs: Record<string, FieldTemplate>
   outputs: Record<string, FieldTemplate>
 }
@@ -29,8 +30,11 @@ export interface CiciNodeData extends Record<string, unknown> {
   outputs: Record<string, FieldInstance>
   collapsed: boolean
   notes?: string
+  extra?: Record<string, unknown>
+  preview?: boolean
   runStatus?: RunStatus
   runMessage?: string
+  runProgress?: number
   previewValue?: unknown
 }
 

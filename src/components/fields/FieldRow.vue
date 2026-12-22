@@ -7,6 +7,7 @@ import { computed } from 'vue'
 import { LinkIcon, RefreshIcon } from 'tdesign-icons-vue-next'
 import { Tooltip as TTooltip } from 'tdesign-vue-next'
 import { fieldColor } from '../../core/fieldTypes'
+import { resolveFieldWidget } from '../../core/fieldWidgets'
 import { useCiciContext } from '../../composables/context'
 import type { FieldTemplate } from '../../types/field'
 import FieldHandle from './FieldHandle.vue'
@@ -19,7 +20,7 @@ const props = defineProps<{
 }>()
 
 const ctx = useCiciContext()
-const color = computed(() => fieldColor(props.template.type.name, ctx.fieldTypes))
+const color = computed(() => fieldColor(props.template.type.name, ctx.fieldTypes.value))
 const connected = computed(() => props.kind === 'input' && ctx.isConnected(props.nodeId, props.template.name))
 const error = computed(() => (props.kind === 'input' ? ctx.fieldError(props.nodeId, props.template.name) : undefined))
 const exposed = computed(() =>
@@ -42,7 +43,9 @@ const stacked = computed(() => {
     props.template.ui === 'textarea' ||
     props.template.ui === 'slider' ||
     props.template.type.name === 'Json' ||
-    props.template.type.name === 'Image'
+    props.template.type.name === 'Image' ||
+    props.template.type.name === 'File' ||
+    Boolean(resolveFieldWidget(props.template.type.name, ctx.fieldWidgets.value, ctx.fieldTypes.value))
   )
 })
 const fieldTip = computed(() => {
