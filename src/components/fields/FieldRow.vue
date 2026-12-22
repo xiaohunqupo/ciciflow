@@ -4,7 +4,8 @@
 -->
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Button as TButton, Tag as TTag } from 'tdesign-vue-next'
+import { LinkIcon, RefreshIcon } from 'tdesign-icons-vue-next'
+import { Tooltip as TTooltip } from 'tdesign-vue-next'
 import { fieldColor } from '../../core/fieldTypes'
 import { useCiciContext } from '../../composables/context'
 import type { FieldTemplate } from '../../types/field'
@@ -28,45 +29,99 @@ const value = computed(() => {
   const node = ctx.nodes.value.find((item) => item.id === props.nodeId)
   return node?.data.inputs[props.template.name]?.value
 })
+const typeLabel = computed(() => {
+  const cardinality = props.template.type.cardinality
+  const suffix = cardinality === 'COLLECTION' ? '[]' : cardinality === 'SINGLE_OR_COLLECTION' ? '?' : ''
+  return `${props.template.type.name}${suffix}`
+})
+const stacked = computed(() => {
+  if (props.kind === 'output' || connected.value || !props.template.stateful) {
+    return false
+  }
+  return (
+    props.template.ui === 'textarea' ||
+    props.template.ui === 'slider' ||
+    props.template.type.name === 'Json' ||
+    props.template.type.name === 'Image'
+  )
+})
+const fieldTip = computed(() => {
+  const parts = [typeLabel.value]
+  if (props.template.description) {
+    parts.push(props.template.description)
+  }
+  if (error.value) {
+    parts.push(error.value)
+  }
+  return parts.join(' · ')
+})
 </script>
 
 <template>
-  <div class="cici-field" :class="[`is-${kind}`, { 'is-invalid': Boolean(error), 'is-exposed': exposed }]">
+  <div
+    class="cici-field"
+    :class="[
+      `is-${kind}`,
+      {
+        'is-invalid': Boolean(error),
+        'is-exposed': exposed,
+        'is-connected': connected,
+        'is-stacked': stacked,
+        'is-inline': !stacked,
+      },
+    ]"
+  >
     <FieldHandle
       v-if="kind === 'input'"
       :id="template.name"
       type="target"
       :color="color"
+      :title="`${template.title} · ${typeLabel}`"
     />
     <div class="cici-field__body">
-      <div class="cici-field__label">
-        <span :title="template.description">
-          {{ template.title }}
-          <i v-if="template.required && kind === 'input'">*</i>
-        </span>
-        <t-tag size="small" variant="light">{{ template.type.name }}{{ template.type.cardinality === 'COLLECTION' ? '[]' : '' }}</t-tag>
+      <div class="cici-field__main">
+        <t-tooltip :content="fieldTip" placement="top">
+          <span class="cici-field__label" :title="template.description">
+            <link-icon v-if="exposed" class="cici-field__link" />
+            {{ template.title }}
+            <i v-if="template.required && kind === 'input'">*</i>
+          </span>
+        </t-tooltip>
+        <div v-if="kind === 'input'" class="cici-field__actions">
+          <t-tooltip content="重置为默认值" placement="top">
+            <button type="button" class="cici-field__action nodrag" aria-label="重置" @click="ctx.resetField(nodeId, template.name)">
+              <refresh-icon />
+            </button>
+          </t-tooltip>
+          <t-tooltip :content="exposed ? '移出表单' : '加入表单'" placement="top">
+            <button type="button" class="cici-field__action nodrag" :aria-label="exposed ? '移出表单' : '加入表单'" @click="ctx.toggleExposed(nodeId, template.name)">
+              <link-icon />
+            </button>
+          </t-tooltip>
+        </div>
+        <FieldInput
+          v-if="kind === 'input' && !connected && !stacked"
+          :template="template"
+          :value="value"
+          :invalid="Boolean(error)"
+          @change="ctx.updateField(nodeId, template.name, $event)"
+        />
+        <span v-else-if="kind === 'input' && connected" class="cici-field__connected">已连接</span>
       </div>
       <FieldInput
-        v-if="kind === 'input' && !connected"
+        v-if="kind === 'input' && !connected && stacked"
         :template="template"
         :value="value"
         :invalid="Boolean(error)"
         @change="ctx.updateField(nodeId, template.name, $event)"
       />
-      <t-tag v-else-if="kind === 'input' && connected" size="small" theme="primary" variant="light">已连接</t-tag>
-      <div v-if="kind === 'input'" class="cici-field__actions">
-        <t-button size="small" variant="text" class="nodrag" @click="ctx.resetField(nodeId, template.name)">重置</t-button>
-        <t-button size="small" variant="text" class="nodrag" @click="ctx.toggleExposed(nodeId, template.name)">
-          {{ exposed ? '移出表单' : '加入表单' }}
-        </t-button>
-      </div>
-      <div v-if="error" class="cici-field__error">{{ error }}</div>
     </div>
     <FieldHandle
       v-if="kind === 'output'"
       :id="template.name"
       type="source"
       :color="color"
+      :title="`${template.title} · ${typeLabel}`"
     />
   </div>
 </template>

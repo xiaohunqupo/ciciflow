@@ -5,10 +5,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { NodeProps } from '@xyflow/vue'
-import { Empty as TEmpty, Tag as TTag } from 'tdesign-vue-next'
-import { DRAG_HANDLE_CLASS } from '../../core/ids'
 import type { CiciNodeData } from '../../types/node'
 import FieldHandle from '../fields/FieldHandle.vue'
+import NodeHeader from './NodeHeader.vue'
 
 const props = defineProps<NodeProps>()
 const nodeData = computed(() => props.data as CiciNodeData)
@@ -25,18 +24,17 @@ const text = computed(() => {
 
 <template>
   <div class="cici-node cici-preview" :class="{ 'is-selected': selected, [`is-${nodeData.runStatus ?? 'idle'}`]: true }">
-    <header class="cici-node__header" :class="DRAG_HANDLE_CLASS">
-      <strong>{{ nodeData.title }}</strong>
-      <t-tag size="small" variant="light">preview</t-tag>
-    </header>
+    <NodeHeader :id="id" :data="nodeData" :collapsible="false" />
     <div class="cici-node__body">
-      <div class="cici-field is-input">
-        <FieldHandle id="value" type="target" color="#94a3b8" />
+      <div class="cici-field is-input is-stacked">
+        <FieldHandle id="value" type="target" color="#94a3b8" title="Value · Any" />
         <div class="cici-field__body">
-          <div class="cici-field__label"><span>Value</span></div>
+          <div class="cici-field__main">
+            <span class="cici-field__label">Value</span>
+          </div>
           <img v-if="imageUrl" class="cici-image-preview" :src="imageUrl" alt="preview" />
           <pre v-else-if="text" class="cici-preview__text">{{ text }}</pre>
-          <t-empty v-else size="small" description="暂无输出" />
+          <p v-else class="cici-preview__empty">运行后显示输出</p>
         </div>
       </div>
     </div>

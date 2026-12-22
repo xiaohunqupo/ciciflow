@@ -23,7 +23,9 @@ function onChange(value: string | number) {
 
 <template>
   <div class="cici-notes" :class="{ 'is-selected': selected }">
-    <header :class="DRAG_HANDLE_CLASS">Notes</header>
+    <header :class="DRAG_HANDLE_CLASS">
+      <strong class="cici-node__title">Notes</strong>
+    </header>
     <t-textarea
       class="nodrag nowheel"
       :value="nodeData.notes ?? ''"

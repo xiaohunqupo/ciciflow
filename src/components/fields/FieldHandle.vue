@@ -10,6 +10,7 @@ defineProps<{
   type: 'source' | 'target'
   color: string
   connectable?: boolean
+  title?: string
 }>()
 </script>
 
@@ -22,6 +23,7 @@ defineProps<{
     class="cici-handle"
     role="button"
     :aria-label="`${type === 'source' ? '输出' : '输入'} ${id}`"
-    :style="{ background: color, borderColor: color }"
+    :title="title"
+    :style="{ background: color }"
   />
 </template>

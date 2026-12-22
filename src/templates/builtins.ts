@@ -78,7 +78,7 @@ export const demoTemplates: NodeTemplate[] = [
     category: 'Input',
     tags: ['string', 'input'],
     inputs: {
-      value: { title: 'Value', type: 'String', default: '', ui: 'textarea' },
+      value: { title: 'Value', type: 'String', default: '', ui: 'input' },
     },
     outputs: {
       value: { title: 'Value', type: 'String' },
