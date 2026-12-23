@@ -3,16 +3,19 @@
   SPDX-License-Identifier: MulanPSL-2.0
 -->
 <script setup lang="ts">
+import { computed } from 'vue'
+import { resolveFileValue } from '../../preview/fileValue'
 import type { FileValue } from '../../types/file'
 
-defineProps<{ file: FileValue; reason?: string }>()
+const props = defineProps<{ file: FileValue; reason?: string }>()
+const resolved = computed(() => resolveFileValue(props.file) ?? props.file)
 </script>
 
 <template>
   <div class="cici-file-fallback">
-    <div>{{ file.name || '未命名文件' }}</div>
-    <div v-if="file.mime" class="cici-file-fallback__meta">{{ file.mime }}</div>
+    <div>{{ resolved.name || '未命名文件' }}</div>
+    <div v-if="resolved.mime" class="cici-file-fallback__meta">{{ resolved.mime }}</div>
     <div v-if="reason" class="cici-file-fallback__meta">{{ reason }}</div>
-    <a :href="file.url" :download="file.name || true" target="_blank" rel="noreferrer">下载文件</a>
+    <a :href="resolved.url" :download="resolved.name || true" target="_blank" rel="noreferrer">下载文件</a>
   </div>
 </template>

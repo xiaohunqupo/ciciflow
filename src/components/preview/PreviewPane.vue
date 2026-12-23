@@ -5,8 +5,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Dialog as TDialog } from 'tdesign-vue-next'
-import { asFileValue, detectPreviewKind, fileUrl } from '../../preview/fileValue'
+import { detectPreviewKind, resolveFileValue } from '../../preview/fileValue'
 import { matchPreviewRenderer, mergePreviewRenderers } from '../../preview/renderers'
+import { getPreviewThumbnail } from '../../preview/thumbnail'
 import type { PreviewRenderer } from '../../types/preview'
 
 defineOptions({ name: 'PreviewPane' })
@@ -27,11 +28,11 @@ const error = ref('')
 const ready = ref(false)
 const active = ref<PreviewRenderer | null>(null)
 const dialogOpen = ref(false)
+const thumbnail = ref('')
 let generation = 0
 
-const file = computed(() => asFileValue(props.value))
+const file = computed(() => resolveFileValue(props.value))
 const kind = computed(() => detectPreviewKind(props.value))
-const imageUrl = computed(() => (kind.value === 'image' ? fileUrl(props.value) : ''))
 const kindLabel = computed(() => {
   const labels: Record<string, string> = {
     image: '图片',
@@ -49,13 +50,6 @@ const kindLabel = computed(() => {
   return labels[kind.value] ?? '预览'
 })
 const title = computed(() => file.value?.name || kindLabel.value)
-const snippet = computed(() => {
-  if (file.value || props.value == null) {
-    return ''
-  }
-  const text = typeof props.value === 'string' ? props.value : JSON.stringify(props.value, null, 2)
-  return text.length > 160 ? `${text.slice(0, 160)}…` : text
-})
 const canOpen = computed(() => props.value != null && props.value !== '')
 
 const componentProps = computed(() => {
@@ -70,6 +64,35 @@ const componentProps = computed(() => {
   }
   return { value: props.value, expanded: true }
 })
+
+watch(
+  () => [props.value, props.compact] as const,
+  async () => {
+    if (!props.compact) {
+      return
+    }
+    const current = ++generation
+    thumbnail.value = ''
+    error.value = ''
+    if (props.value == null || props.value === '') {
+      loading.value = false
+      return
+    }
+    loading.value = true
+    try {
+      const next = await getPreviewThumbnail(props.value)
+      if (current !== generation) {
+        return
+      }
+      thumbnail.value = next ?? ''
+    } finally {
+      if (current === generation) {
+        loading.value = false
+      }
+    }
+  },
+  { immediate: true },
+)
 
 watch(
   () => [props.value, props.renderers, props.compact] as const,
@@ -134,11 +157,11 @@ function onVisibleChange(visible: boolean) {
   <p v-if="value == null || value === ''" class="cici-preview__empty">运行后显示输出</p>
   <template v-else-if="compact">
     <button type="button" class="cici-preview-thumb nodrag nowheel" @click.stop="openDialog">
-      <img v-if="imageUrl" class="cici-image-preview" :src="imageUrl" :alt="title" />
-      <pre v-else-if="snippet" class="cici-preview__text">{{ snippet }}</pre>
+      <img v-if="thumbnail" class="cici-image-preview" :src="thumbnail" :alt="title" />
+      <p v-else-if="loading" class="cici-preview__empty">正在生成预览…</p>
       <div v-else class="cici-file-fallback">
         <div>{{ title }}</div>
-        <div class="cici-file-fallback__meta">{{ kindLabel }}</div>
+        <div v-if="title !== kindLabel" class="cici-file-fallback__meta">{{ kindLabel }}</div>
       </div>
       <span class="cici-preview-thumb__hint">点击查看</span>
     </button>

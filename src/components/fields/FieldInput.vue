@@ -4,9 +4,10 @@
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { ImageIcon, UploadIcon } from 'tdesign-icons-vue-next'
 import { useCiciContext } from '../../composables/context'
 import { resolveFieldWidget } from '../../core/fieldWidgets'
-import { asFileValue, mimeFromName, mimeFromUrl } from '../../preview/fileValue'
+import { asFileValue, mimeFromName, mimeFromUrl, resolveFileValue } from '../../preview/fileValue'
 import type { FileValue } from '../../types/file'
 import PreviewPane from '../preview/PreviewPane.vue'
 import {
@@ -18,6 +19,7 @@ import {
   Slider as TSlider,
   Switch as TSwitch,
   Textarea as TTextarea,
+  Tooltip as TTooltip,
 } from 'tdesign-vue-next'
 import type { FieldTemplate } from '../../types/field'
 
@@ -83,13 +85,22 @@ function onFile(event: Event) {
 
 function onFileUrl(url: string) {
   const current = asFileValue(props.value)
-  const urlChanged = current?.url !== url
-  emit('change', {
-    url,
-    name: urlChanged ? undefined : current?.name,
-    mime: urlChanged ? mimeFromUrl(url) : current?.mime || mimeFromUrl(url),
-    size: urlChanged ? undefined : current?.size,
-  } satisfies FileValue)
+  if (!url) {
+    emit('change', { url: '' } satisfies FileValue)
+    return
+  }
+  if (current?.url === url) {
+    emit('change', resolveFileValue(current) ?? current)
+    return
+  }
+  emit(
+    'change',
+    resolveFileValue({
+      url,
+      name: current?.name,
+      mime: mimeFromUrl(url) || current?.mime,
+    }) ?? { url },
+  )
 }
 </script>
 
@@ -164,28 +175,56 @@ function onFileUrl(url: string) {
       @change="emit('change', $event)"
     />
     <div v-else-if="template.type.name === 'Image'" class="cici-image-field">
-      <t-input
-        size="small"
-        placeholder="图片 URL"
-        :disabled="disabled"
-        :status="status"
-        :value="imageUrl"
-        @change="onFileUrl(String($event ?? ''))"
-      />
-      <t-button size="small" variant="outline" :disabled="disabled" @click="fileInput?.click()">选择图片</t-button>
+      <div class="cici-image-field__row">
+        <t-input
+          size="small"
+          placeholder="图片 URL"
+          :disabled="disabled"
+          :status="status"
+          :value="imageUrl"
+          @change="onFileUrl(String($event ?? ''))"
+        />
+        <t-tooltip content="选择图片" placement="top">
+          <t-button
+            class="cici-image-field__pick"
+            size="small"
+            variant="outline"
+            shape="square"
+            aria-label="选择图片"
+            :disabled="disabled"
+            @click="fileInput?.click()"
+          >
+            <template #icon><image-icon /></template>
+          </t-button>
+        </t-tooltip>
+      </div>
       <input ref="fileInput" type="file" accept="image/*" hidden @change="onFile" />
       <PreviewPane v-if="previewValue" compact :value="previewValue" :renderers="ctx.previewRenderers.value" />
     </div>
     <div v-else-if="template.type.name === 'File'" class="cici-image-field">
-      <t-input
-        size="small"
-        placeholder="文件 URL"
-        :disabled="disabled"
-        :status="status"
-        :value="imageUrl"
-        @change="onFileUrl(String($event ?? ''))"
-      />
-      <t-button size="small" variant="outline" :disabled="disabled" @click="fileInput?.click()">选择文件</t-button>
+      <div class="cici-image-field__row">
+        <t-input
+          size="small"
+          placeholder="文件 URL"
+          :disabled="disabled"
+          :status="status"
+          :value="imageUrl"
+          @change="onFileUrl(String($event ?? ''))"
+        />
+        <t-tooltip content="选择文件" placement="top">
+          <t-button
+            class="cici-image-field__pick"
+            size="small"
+            variant="outline"
+            shape="square"
+            aria-label="选择文件"
+            :disabled="disabled"
+            @click="fileInput?.click()"
+          >
+            <template #icon><upload-icon /></template>
+          </t-button>
+        </t-tooltip>
+      </div>
       <input ref="fileInput" type="file" hidden @change="onFile" />
       <PreviewPane v-if="previewValue" compact :value="previewValue" :renderers="ctx.previewRenderers.value" />
     </div>

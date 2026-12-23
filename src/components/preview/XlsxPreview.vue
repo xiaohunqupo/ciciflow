@@ -3,7 +3,7 @@
   SPDX-License-Identifier: MulanPSL-2.0
 -->
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
 import { loadExcelJs } from '../../preview/loaders'
 import { readFileBuffer } from '../../preview/fileValue'
 
@@ -29,28 +29,37 @@ function cellText(cell: unknown): string {
   return String(cell)
 }
 
-onMounted(async () => {
-  try {
-    const ExcelJS = await loadExcelJs()
-    const workbook = new ExcelJS.Workbook()
-    await workbook.xlsx.load(await readFileBuffer(props.url))
-    const sheet = workbook.worksheets[0]
-    if (!sheet) {
+watch(
+  () => [props.url, props.expanded] as const,
+  async () => {
+    rows.value = []
+    error.value = ''
+    if (!props.url) {
       return
     }
-    const next: string[][] = []
-    sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-      if (rowNumber > (props.expanded ? 500 : 50)) {
+    try {
+      const ExcelJS = await loadExcelJs()
+      const workbook = new ExcelJS.Workbook()
+      await workbook.xlsx.load(await readFileBuffer(props.url))
+      const sheet = workbook.worksheets[0]
+      if (!sheet) {
         return
       }
-      const values = Array.isArray(row.values) ? row.values.slice(1) : []
-      next.push(values.map((cell) => cellText(cell)))
-    })
-    rows.value = next
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err)
-  }
-})
+      const next: string[][] = []
+      sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+        if (rowNumber > (props.expanded ? 500 : 50)) {
+          return
+        }
+        const values = Array.isArray(row.values) ? row.values.slice(1) : []
+        next.push(values.map((cell) => cellText(cell)))
+      })
+      rows.value = next
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : String(err)
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <template>

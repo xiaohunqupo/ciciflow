@@ -73,7 +73,6 @@ const fieldTip = computed(() => {
       <div class="cici-field__main">
         <t-tooltip :content="fieldTip" placement="top">
           <span class="cici-field__label" :title="template.description">
-            <link-icon v-if="kind === 'input' && exposed" class="cici-field__link" />
             {{ template.title }}
             <i v-if="template.required && kind === 'input'">*</i>
           </span>
@@ -86,7 +85,14 @@ const fieldTip = computed(() => {
             </button>
           </t-tooltip>
           <t-tooltip :content="exposed ? '移出表单' : '加入表单'" placement="top">
-            <button type="button" class="cici-field__action nodrag" :aria-label="exposed ? '移出表单' : '加入表单'" @click="ctx.toggleExposed(nodeId, template.name)">
+            <button
+              type="button"
+              class="cici-field__action nodrag"
+              :class="{ 'is-active': exposed }"
+              :aria-label="exposed ? '移出表单' : '加入表单'"
+              :aria-pressed="exposed"
+              @click="ctx.toggleExposed(nodeId, template.name)"
+            >
               <link-icon />
             </button>
           </t-tooltip>

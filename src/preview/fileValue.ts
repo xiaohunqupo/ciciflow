@@ -155,6 +155,33 @@ function kindFromName(value: string): PreviewKind | null {
   return EXT_KIND[extensionOf(value)] ?? null
 }
 
+function kindsAgree(left: PreviewKind | null, right: PreviewKind | null): boolean {
+  if (!left || !right || left === 'unknown' || right === 'unknown' || left === 'file' || right === 'file') {
+    return true
+  }
+  return left === right
+}
+
+export function resolveFileValue(value: unknown): FileValue | null {
+  const file = asFileValue(value)
+  if (!file) {
+    return null
+  }
+  const dataMime = file.url.startsWith('data:') ? mimeFromUrl(file.url) : undefined
+  const mime = dataMime || file.mime || mimeFromUrl(file.url) || (file.name ? mimeFromName(file.name) : undefined)
+  const kind = detectPreviewKind({ ...file, mime })
+  const nameKind = file.name ? kindFromName(file.name) : null
+  const mimeKind = file.mime ? kindFromMime(file.mime) : null
+  const nameOk = kindsAgree(nameKind, kind)
+  const mimeOk = !dataMime || !file.mime || file.mime === dataMime || kindsAgree(mimeKind, kindFromMime(dataMime))
+  return {
+    url: file.url,
+    name: nameOk ? file.name : undefined,
+    mime,
+    size: nameOk && mimeOk ? file.size : undefined,
+  }
+}
+
 export function detectPreviewKind(value: unknown): PreviewKind {
   if (value == null) {
     return 'unknown'

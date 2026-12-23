@@ -7,7 +7,7 @@ import { computed } from 'vue'
 import type { NodeProps } from '@xyflow/vue'
 import { COLLAPSED_IN, COLLAPSED_OUT } from '../../core/ids'
 import { useCiciContext } from '../../composables/context'
-import { detectPreviewKind, fileUrl } from '../../preview/fileValue'
+import { detectPreviewKind, fileUrl, resolveFileValue } from '../../preview/fileValue'
 import type { CiciNodeData } from '../../types/node'
 import FieldHandle from '../fields/FieldHandle.vue'
 import FieldRow from '../fields/FieldRow.vue'
@@ -25,9 +25,12 @@ const nodeIssues = computed(() => ctx.issues.value.filter((issue) => issue.nodeI
 const invalid = computed(() => nodeIssues.value.length > 0)
 
 const fieldShowsPreview = computed(() =>
-  (['image', 'file'] as const).some((name) => {
-    const value = nodeData.value.inputs[name]?.value
-    return Boolean(fileUrl(value) && !ctx.isConnected(props.id, name))
+  Object.values(template.value?.inputs ?? {}).some((field) => {
+    if (field.type.name !== 'Image' && field.type.name !== 'File') {
+      return false
+    }
+    const value = nodeData.value.inputs[field.name]?.value
+    return Boolean(fileUrl(value) && !ctx.isConnected(props.id, field.name))
   }),
 )
 
@@ -36,22 +39,22 @@ const mediaPreview = computed(() => {
     return null
   }
   const candidates = [
-    nodeData.value.inputs.image?.value,
-    nodeData.value.inputs.file?.value,
-    nodeData.value.outputs.image?.value,
-    nodeData.value.outputs.file?.value,
+    ...Object.values(nodeData.value.inputs).map((field) => field.value),
+    ...Object.values(nodeData.value.outputs).map((field) => field.value),
     nodeData.value.previewValue,
   ]
   for (const value of candidates) {
     const kind = detectPreviewKind(value)
-    if (kind !== 'unknown' && fileUrl(value)) {
+    if (resolveFileValue(value) && kind !== 'unknown') {
       return value
     }
   }
   return null
 })
 
-const showPreviewPane = computed(() => Boolean(nodeData.value.preview && nodeData.value.previewValue != null))
+const showPreviewPane = computed(
+  () => Boolean(nodeData.value.preview && nodeData.value.previewValue != null) && !fieldShowsPreview.value,
+)
 </script>
 
 <template>

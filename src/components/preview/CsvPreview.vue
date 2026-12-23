@@ -3,7 +3,7 @@
   SPDX-License-Identifier: MulanPSL-2.0
 -->
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
 import { parseCsv } from '../../preview/csv'
 import { readFileText } from '../../preview/fileValue'
 
@@ -11,13 +11,22 @@ const props = defineProps<{ url: string; expanded?: boolean }>()
 const rows = ref<string[][]>([])
 const error = ref('')
 
-onMounted(async () => {
-  try {
-    rows.value = parseCsv(await readFileText(props.url), props.expanded ? 500 : 50)
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err)
-  }
-})
+watch(
+  () => [props.url, props.expanded] as const,
+  async () => {
+    rows.value = []
+    error.value = ''
+    if (!props.url) {
+      return
+    }
+    try {
+      rows.value = parseCsv(await readFileText(props.url), props.expanded ? 500 : 50)
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : String(err)
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <template>

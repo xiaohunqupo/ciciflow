@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { detectPreviewKind } from '../src/preview/fileValue'
+import { detectPreviewKind, resolveFileValue } from '../src/preview/fileValue'
 import { getLoadedPreviewLibraries, resetPreviewLibraries } from '../src/preview/loaders'
 import { matchPreviewRenderer, builtinPreviewRenderers, mergePreviewRenderers } from '../src/preview/renderers'
 import { pickPreviewValue } from '../src/runtime/previewValue'
+import { clearPreviewThumbnails, getPreviewThumbnail } from '../src/preview/thumbnail'
 
 describe('preview', () => {
   it('matches common file kinds from mime or extension', () => {
@@ -26,7 +27,32 @@ describe('preview', () => {
       }),
     ).toBe('pdf')
     expect(detectPreviewKind({ url: 'legacy.xls', name: 'legacy.xls' })).toBe('file')
+    expect(
+      resolveFileValue({
+        url: 'data:application/pdf;base64,aaa',
+        name: 'a.docx',
+        mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        size: 133012,
+      }),
+    ).toEqual({
+      url: 'data:application/pdf;base64,aaa',
+      name: undefined,
+      mime: 'application/pdf',
+      size: undefined,
+    })
+    expect(resolveFileValue({ url: 'data:application/pdf;base64,aaa', name: 'hello.pdf', mime: 'application/pdf', size: 12 })).toEqual({
+      url: 'data:application/pdf;base64,aaa',
+      name: 'hello.pdf',
+      mime: 'application/pdf',
+      size: 12,
+    })
     expect(matchPreviewRenderer({ url: 'a.pdf', mime: 'application/pdf' }, builtinPreviewRenderers)?.id).toBe('pdf')
+  })
+
+  it('returns no thumbnail for unsupported files when rasterization is unavailable', async () => {
+    clearPreviewThumbnails()
+    await expect(getPreviewThumbnail({ url: 'legacy.xls', name: 'legacy.xls' })).resolves.toBeNull()
+    await expect(getPreviewThumbnail({ url: 'clip.mp3', name: 'clip.mp3', mime: 'audio/mpeg' })).resolves.toBeNull()
   })
 
   it('does not load document libraries until a matching preview asks for them', () => {
