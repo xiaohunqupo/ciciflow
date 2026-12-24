@@ -28,6 +28,8 @@ const workflow = ref<Workflow>()
 
 画布上凡是需要展示内容的节点都只显示生成后缓存的缩略图，点击后弹窗查看完整内容。图片输入、文件输入、Image Preview、Preview 以及其他带预览的节点共用同一套缓存。PDF、Word（docx）、Excel（xlsx）在需要生成缩略图时才加载 `pdfjs-dist`、`mammoth`、`exceljs`。这三项是可选依赖。
 
+添加节点可点工具栏、画布左上角 `+`，或按空格 / `Shift+A`。面板支持搜索，并按分类列出节点。从端口拖到空白处时，面板只显示能接上的节点，选中后会自动连线。
+
 ## 开发
 
 ```bash

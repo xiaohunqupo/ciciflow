@@ -20,10 +20,10 @@ function cacheKey(value: unknown): string {
   return `${detectPreviewKind(value)}:${typeof value === 'string' ? value : JSON.stringify(value ?? null)}`
 }
 
-function createCanvas(): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } {
+function createCanvas(width = THUMB_WIDTH, height = THUMB_HEIGHT): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } {
   const canvas = document.createElement('canvas')
-  canvas.width = THUMB_WIDTH
-  canvas.height = THUMB_HEIGHT
+  canvas.width = width
+  canvas.height = height
   const context = canvas.getContext('2d')
   if (!context) {
     throw new Error('无法创建画布')
@@ -31,19 +31,21 @@ function createCanvas(): { canvas: HTMLCanvasElement; context: CanvasRenderingCo
   return { canvas, context }
 }
 
-function drawFitted(
-  context: CanvasRenderingContext2D,
-  source: CanvasImageSource,
-  width: number,
-  height: number,
-  background: string,
-) {
-  context.fillStyle = background
-  context.fillRect(0, 0, THUMB_WIDTH, THUMB_HEIGHT)
-  const scale = Math.min(THUMB_WIDTH / width, THUMB_HEIGHT / height)
-  const drawWidth = width * scale
-  const drawHeight = height * scale
-  context.drawImage(source, (THUMB_WIDTH - drawWidth) / 2, (THUMB_HEIGHT - drawHeight) / 2, drawWidth, drawHeight)
+function fitThumbSize(width: number, height: number): { width: number; height: number } {
+  const safeWidth = Math.max(width, 1)
+  const safeHeight = Math.max(height, 1)
+  const scale = Math.min(THUMB_WIDTH / safeWidth, THUMB_HEIGHT / safeHeight)
+  return {
+    width: Math.max(1, Math.round(safeWidth * scale)),
+    height: Math.max(1, Math.round(safeHeight * scale)),
+  }
+}
+
+function drawScaled(source: CanvasImageSource, width: number, height: number): HTMLCanvasElement {
+  const size = fitThumbSize(width, height)
+  const { canvas, context } = createCanvas(size.width, size.height)
+  context.drawImage(source, 0, 0, size.width, size.height)
+  return canvas
 }
 
 function canvasUrl(canvas: HTMLCanvasElement, type: 'image/jpeg' | 'image/png'): string {
@@ -164,15 +166,11 @@ async function buildThumbnail(value: unknown): Promise<string | null> {
   const file = resolveFileValue(value)
   if (kind === 'image' && file?.url) {
     const image = await loadImage(file.url)
-    const { canvas, context } = createCanvas()
-    drawFitted(context, image, image.naturalWidth || THUMB_WIDTH, image.naturalHeight || THUMB_HEIGHT, '#111111')
-    return canvasUrl(canvas, 'image/jpeg')
+    return canvasUrl(drawScaled(image, image.naturalWidth || THUMB_WIDTH, image.naturalHeight || THUMB_HEIGHT), 'image/png')
   }
   if (kind === 'video' && file?.url) {
     const video = await loadVideoFrame(file.url)
-    const { canvas, context } = createCanvas()
-    drawFitted(context, video, video.videoWidth || THUMB_WIDTH, video.videoHeight || THUMB_HEIGHT, '#111111')
-    return canvasUrl(canvas, 'image/jpeg')
+    return canvasUrl(drawScaled(video, video.videoWidth || THUMB_WIDTH, video.videoHeight || THUMB_HEIGHT), 'image/jpeg')
   }
   if (kind === 'pdf' && file?.url) {
     const pdfjs = await loadPdfJs()
@@ -180,18 +178,13 @@ async function buildThumbnail(value: unknown): Promise<string | null> {
     const doc = await pdfjs.getDocument({ data: await readFileBuffer(file.url) }).promise
     const page = await doc.getPage(1)
     const viewport = page.getViewport({ scale: 1 })
-    const scale = Math.min(THUMB_WIDTH / viewport.width, THUMB_HEIGHT / viewport.height)
+    const scale = Math.min(THUMB_WIDTH / Math.max(viewport.width, 1), THUMB_HEIGHT / Math.max(viewport.height, 1))
     const fitted = page.getViewport({ scale })
-    const pageCanvas = document.createElement('canvas')
-    pageCanvas.width = fitted.width
-    pageCanvas.height = fitted.height
-    const pageContext = pageCanvas.getContext('2d')
-    if (!pageContext) {
-      throw new Error('无法创建画布')
-    }
-    await page.render({ canvasContext: pageContext, viewport: fitted, canvas: null }).promise
-    const { canvas, context } = createCanvas()
-    drawFitted(context, pageCanvas, pageCanvas.width, pageCanvas.height, '#111111')
+    const { canvas, context } = createCanvas(
+      Math.max(1, Math.round(fitted.width)),
+      Math.max(1, Math.round(fitted.height)),
+    )
+    await page.render({ canvasContext: context, viewport: fitted, canvas }).promise
     return canvasUrl(canvas, 'image/jpeg')
   }
   if (kind === 'docx' && file?.url) {

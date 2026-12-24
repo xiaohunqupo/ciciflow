@@ -31,7 +31,11 @@ function applyScheme(scheme: ColorScheme): void {
   root.setAttribute('theme-mode', scheme)
   root.setAttribute('data-theme', scheme)
   root.style.colorScheme = scheme
+  root.style.background = scheme === 'dark' ? '#181818' : '#ffffff'
   root.classList.toggle('dark', scheme === 'dark')
+  if (document.body) {
+    document.body.style.background = root.style.background
+  }
 }
 
 export const colorScheme = ref<ColorScheme>(resolveScheme())

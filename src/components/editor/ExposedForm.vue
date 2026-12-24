@@ -4,11 +4,20 @@
 -->
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Card as TCard, Empty as TEmpty, Form as TForm, FormItem as TFormItem } from 'tdesign-vue-next'
+import {
+  Empty as TEmpty,
+  List as TList,
+  ListItem as TListItem,
+  ListItemMeta as TListItemMeta,
+} from 'tdesign-vue-next'
 import { useCiciContext } from '../../composables/context'
 import FieldInput from '../fields/FieldInput.vue'
 
 const ctx = useCiciContext()
+
+const emit = defineEmits<{
+  focus: [nodeId: string]
+}>()
 
 const rows = computed(() =>
   ctx.exposedFields.value
@@ -28,18 +37,27 @@ const rows = computed(() =>
 </script>
 
 <template>
-  <t-card class="cici-form" title="暴露字段" size="small" :bordered="true">
+  <div class="cici-form">
     <t-empty v-if="!rows.length" description="还没有加入表单的字段" />
-    <t-form v-else label-align="top">
-      <t-form-item v-for="row in rows" :key="`${row.node.id}-${row.template.name}`" :label="`${row.node.data.title} / ${row.template.title}`">
-        <FieldInput
-          :template="row.template"
-          :value="row.value"
-          :disabled="ctx.readonly.value || ctx.isConnected(row.node.id, row.template.name)"
-          :invalid="Boolean(ctx.fieldError(row.node.id, row.template.name))"
-          @change="ctx.updateField(row.node.id, row.template.name, $event)"
-        />
-      </t-form-item>
-    </t-form>
-  </t-card>
+    <t-list v-else size="small">
+      <t-list-item
+        v-for="row in rows"
+        :key="`${row.node.id}-${row.template.name}`"
+        :class="{ 'is-active': row.node.selected }"
+        @click="emit('focus', row.node.id)"
+      >
+        <t-list-item-meta :title="`${row.node.data.title} / ${row.template.title}`">
+          <template #description>
+            <FieldInput
+              :template="row.template"
+              :value="row.value"
+              :disabled="ctx.readonly.value || ctx.isConnected(row.node.id, row.template.name)"
+              :invalid="Boolean(ctx.fieldError(row.node.id, row.template.name))"
+              @change="ctx.updateField(row.node.id, row.template.name, $event)"
+            />
+          </template>
+        </t-list-item-meta>
+      </t-list-item>
+    </t-list>
+  </div>
 </template>

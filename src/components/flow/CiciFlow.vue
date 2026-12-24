@@ -60,6 +60,7 @@ const nodeTypes = markRaw({
 const edgeTypes = markRaw({
   collapsed: markRaw(CollapsedEdge),
 })
+import { Badge as TBadge, RadioButton as TRadioButton, RadioGroup as TRadioGroup } from 'tdesign-vue-next'
 import Toolbar from '../editor/Toolbar.vue'
 import NodePicker from '../editor/NodePicker.vue'
 import ContextMenu from '../editor/ContextMenu.vue'
@@ -129,7 +130,7 @@ const nodes = ref<CiciNode[]>([])
 const edges = ref<CiciEdge[]>([])
 const exposedFields = ref<ExposedField[]>([])
 const warnings = ref<string[]>([])
-const showForm = ref(false)
+const sideTab = ref<'form' | 'issues'>('form')
 const pickerOpen = ref(false)
 const pickerFilter = ref<((template: NodeTemplate) => boolean) | undefined>()
 const pendingConnect = ref<Connection | null>(null)
@@ -190,6 +191,11 @@ const issues = computed<GraphIssue[]>(() => {
     }
   }
   return list
+})
+
+const issueCount = computed(() => {
+  const messages = new Set(issues.value.map((issue) => issue.message))
+  return issues.value.length + warnings.value.filter((warning) => !messages.has(warning)).length
 })
 
 function snapshot(): EditorSnapshot {
@@ -341,7 +347,6 @@ function addNode(template: NodeTemplate, position?: { x: number; y: number }) {
     return buildNode(template, position ?? { x: 0, y: 0 })
   }
   commitHistory()
-  const offset = nodes.value.length
   const rect = canvas.value?.getBoundingClientRect()
   const center = flow.screenToFlowPosition({
     x: (rect?.left ?? 0) + (rect?.width ?? 800) / 2,
@@ -350,8 +355,8 @@ function addNode(template: NodeTemplate, position?: { x: number; y: number }) {
   const node = buildNode(
     template,
     position ?? {
-      x: center.x + (offset % 3) * 380 - 190,
-      y: center.y + Math.floor(offset / 3) * 340 - 80,
+      x: center.x - 160,
+      y: center.y - 80,
     },
   )
   const templateResolved = resolveNodeTemplate(node)
@@ -652,6 +657,7 @@ function pickTemplate(template: NodeTemplate) {
   pickerFilter.value = undefined
   pendingConnect.value = null
   pendingPoint.value = null
+  restoreEditorFocus()
 }
 
 function toChangeList<T>(changes: T[] | NodeChangeset | EdgeChangeset): T[] {
@@ -818,19 +824,63 @@ function onCanvasPointer(event: PointerEvent) {
   pointer.value = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
 }
 
-function openPicker() {
+function openPicker(point?: { x: number; y: number } | null) {
   if (readonly.value) {
     return
   }
   pickerFilter.value = undefined
   pendingConnect.value = null
-  pendingPoint.value = null
+  pendingPoint.value = point && typeof point.x === 'number' && typeof point.y === 'number' ? point : null
   pickerOpen.value = true
 }
 
+function restoreEditorFocus() {
+  void nextTick(() => {
+    const active = document.activeElement
+    if (active && active !== document.body && active !== document.documentElement) {
+      return
+    }
+    root.value?.focus({ preventScroll: true })
+  })
+}
+
+function closePicker() {
+  pickerOpen.value = false
+  pickerFilter.value = undefined
+  pendingConnect.value = null
+  pendingPoint.value = null
+  restoreEditorFocus()
+}
+
+const pickerHint = computed(() => (pickerFilter.value ? '只显示可连接的节点' : ''))
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
+}
+
+function keyboardBelongsToEditor(event: KeyboardEvent): boolean {
+  const rootEl = root.value
+  if (!rootEl) {
+    return false
+  }
+  const target = event.target
+  if (target instanceof Node && rootEl.contains(target)) {
+    return true
+  }
+  const active = document.activeElement
+  if (active && rootEl.contains(active)) {
+    return true
+  }
+  return !active || active === document.body || active === document.documentElement
+}
+
+function onPaneClick() {
+  menu.value.open = false
+  restoreEditorFocus()
+}
+
 function onKey(event: KeyboardEvent) {
-  const target = event.target as HTMLElement
-  if (target.closest('input, textarea, select, [contenteditable="true"]')) {
+  if (!keyboardBelongsToEditor(event) || isEditableTarget(event.target)) {
     return
   }
   if (readonly.value) {
@@ -838,7 +888,10 @@ function onKey(event: KeyboardEvent) {
   }
   if (event.key === ' ' || (event.shiftKey && event.key.toLowerCase() === 'a')) {
     event.preventDefault()
-    openPicker()
+    event.stopPropagation()
+    if (!event.repeat && !pickerOpen.value) {
+      openPicker(pointer.value)
+    }
   }
   if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
     event.preventDefault()
@@ -926,12 +979,16 @@ function redo() {
   }
 }
 
+function focusNode(nodeId: string) {
+  nodes.value = nodes.value.map((node) => ({ ...node, selected: node.id === nodeId }))
+  flow.fitView({ nodes: [{ id: nodeId }], padding: 0.2, maxZoom: flow.getViewport().zoom })
+}
+
 function focusIssue(issue: GraphIssue) {
   if (!issue.nodeId) {
     return
   }
-  nodes.value = nodes.value.map((node) => ({ ...node, selected: node.id === issue.nodeId }))
-  flow.fitView({ nodes: [{ id: issue.nodeId }], padding: 0.4 })
+  focusNode(issue.nodeId)
 }
 
 async function onImportFile(event: Event) {
@@ -950,6 +1007,7 @@ onMounted(() => {
     workflowName.value = empty.name
   }
   root.value?.focus()
+  window.addEventListener('keydown', onKey)
 })
 
 watch(
@@ -972,6 +1030,7 @@ watch(
 )
 
 onUnmounted(() => {
+  window.removeEventListener('keydown', onKey)
   menu.value.open = false
   runController.value?.abort()
 })
@@ -980,19 +1039,18 @@ defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
 </script>
 
 <template>
-  <div ref="root" class="cici-flow" :class="{ 'is-readonly': readonly }" tabindex="0" @keydown="onKey">
+  <div ref="root" class="cici-flow" :class="{ 'is-readonly': readonly }" tabindex="0">
     <Toolbar
       :workflow-name="workflowName"
       :hide-brand="hideBrand"
       :readonly="readonly"
-      @add="openPicker"
+      @add="openPicker()"
       @fit="flow.fitView()"
       @undo="undo"
       @redo="redo"
       @import="fileInput?.click()"
       @export="downloadWorkflow(currentWorkflow())"
       @run="runWorkflow"
-      @form="showForm = !showForm"
     />
     <div class="cici-flow__body">
       <div ref="canvas" class="cici-flow__canvas" @pointermove="onCanvasPointer">
@@ -1022,19 +1080,23 @@ defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
           @reconnect-end="onReconnectEnd"
           @node-context-menu="onNodeContext"
           @pane-context-menu="onPaneContext"
-          @pane-click="menu.open = false"
+          @pane-click="onPaneClick"
         >
           <Background />
           <MiniMap />
           <Controls />
+          <Panel v-if="!readonly" position="top-left">
+            <button type="button" class="cici-add-node" aria-label="添加节点" @click="openPicker()">+</button>
+          </Panel>
           <Panel position="bottom-right" class="cici-attribution">ciciflow</Panel>
         </VueFlow>
         <NodePicker
           :open="pickerOpen"
           :templates="registry.list()"
           :query-filter="pickerFilter"
+          :hint="pickerHint"
           @pick="pickTemplate"
-          @close="pickerOpen = false"
+          @close="closePicker"
         />
         <ContextMenu
           :open="menu.open"
@@ -1047,13 +1109,27 @@ defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
           @remove="deleteSelection(); menu.open = false"
           @collapse="menu.nodeId && toggleCollapsed(menu.nodeId); menu.open = false"
           @fit="menu.nodeId && flow.fitView({ nodes: [{ id: menu.nodeId }] }); menu.open = false"
-          @connector="registry.get('connector') && addNode(registry.get('connector')!); menu.open = false"
+          @add="openPicker(flow.screenToFlowPosition({ x: menu.x, y: menu.y })); menu.open = false"
+          @connector="registry.get('connector') && addNode(registry.get('connector')!, flow.screenToFlowPosition({ x: menu.x, y: menu.y })); menu.open = false"
           @close="menu.open = false"
         />
       </div>
       <div class="cici-flow__side">
-        <IssueList :issues="issues" :warnings="warnings" @focus="focusIssue" />
-        <ExposedForm v-if="showForm" />
+        <t-radio-group v-model="sideTab" class="cici-side-tabs" theme="button" variant="default-filled" size="small">
+          <t-radio-button value="form">表单</t-radio-button>
+          <t-radio-button value="issues">
+            <t-badge
+              :count="sideTab === 'issues' ? 0 : issueCount"
+              shape="circle"
+              size="small"
+              :offset="[8, -2]"
+            >
+              问题
+            </t-badge>
+          </t-radio-button>
+        </t-radio-group>
+        <ExposedForm v-if="sideTab === 'form'" @focus="focusNode" />
+        <IssueList v-else :issues="issues" :warnings="warnings" @focus="focusIssue" />
       </div>
     </div>
     <input ref="fileInput" type="file" accept="application/json" hidden @change="onImportFile" />

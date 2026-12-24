@@ -6,7 +6,6 @@
 import {
   AddIcon,
   DownloadIcon,
-  FileCopyIcon,
   FullscreenIcon,
   PlayCircleIcon,
   RollbackIcon,
@@ -33,7 +32,6 @@ const emit = defineEmits<{
   import: []
   export: []
   run: []
-  form: []
   undo: []
   redo: []
 }>()
@@ -67,10 +65,6 @@ const emit = defineEmits<{
       <t-button size="small" variant="outline" @click="emit('export')">
         <template #icon><download-icon /></template>
         导出
-      </t-button>
-      <t-button v-if="!readonly" size="small" variant="outline" @click="emit('form')">
-        <template #icon><file-copy-icon /></template>
-        表单
       </t-button>
       <t-button v-if="!readonly" size="small" theme="primary" @click="emit('run')">
         <template #icon><play-circle-icon /></template>

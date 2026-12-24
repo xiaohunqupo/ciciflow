@@ -3,7 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>ciciflow Studio</title>
+    <script>
+      try {
+        const saved = localStorage.getItem('ciciflow-studio-color-scheme')
+        const scheme =
+          saved === 'light' || saved === 'dark'
+            ? saved
+            : matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light'
+        const root = document.documentElement
+        root.style.colorScheme = scheme
+        root.style.background = scheme === 'dark' ? '#181818' : '#ffffff'
+        root.setAttribute('theme-mode', scheme)
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="app"></div>

@@ -3,6 +3,8 @@ body,
 #app {
   margin: 0;
   height: 100%;
+  background: var(--td-bg-color-page, #181818);
+  color-scheme: inherit;
 }
 
 .studio-page {
