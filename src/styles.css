@@ -129,6 +129,20 @@
   color: var(--td-text-color-secondary);
 }
 
+.cici-flow .vue-flow__node.draggable,
+.cici-flow .vue-flow__node.selectable {
+  cursor: default;
+}
+
+.cici-flow .vue-flow__node.draggable .cici-drag-handle {
+  cursor: grab;
+}
+
+.cici-flow .vue-flow__node.draggable.dragging,
+.cici-flow .vue-flow__node.draggable.dragging .cici-drag-handle {
+  cursor: grabbing;
+}
+
 .cici-node,
 .cici-notes {
   position: relative;

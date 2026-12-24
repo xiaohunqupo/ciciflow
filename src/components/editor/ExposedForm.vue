@@ -3,7 +3,7 @@
   SPDX-License-Identifier: MulanPSL-2.0
 -->
 <script setup lang="ts">
-import { computed } from 'vue'
+import { shallowRef, watchEffect } from 'vue'
 import {
   Empty as TEmpty,
   List as TList,
@@ -11,6 +11,8 @@ import {
   ListItemMeta as TListItemMeta,
 } from 'tdesign-vue-next'
 import { useCiciContext } from '../../composables/context'
+import type { FieldTemplate } from '../../types/field'
+import type { CiciNode } from '../../types/node'
 import FieldInput from '../fields/FieldInput.vue'
 
 const ctx = useCiciContext()
@@ -19,8 +21,16 @@ const emit = defineEmits<{
   focus: [nodeId: string]
 }>()
 
-const rows = computed(() =>
-  ctx.exposedFields.value
+type FormRow = {
+  node: CiciNode
+  template: FieldTemplate
+  value: unknown
+}
+
+const rows = shallowRef<FormRow[]>([])
+
+function buildRows(): FormRow[] {
+  return ctx.exposedFields.value
     .map((item) => {
       const node = ctx.nodes.value.find((entry) => entry.id === item.nodeId)
       const template = node ? ctx.resolveNodeTemplate(node)?.inputs[item.fieldName] : undefined
@@ -32,8 +42,31 @@ const rows = computed(() =>
           }
         : null
     })
-    .filter((item): item is NonNullable<typeof item> => Boolean(item)),
-)
+    .filter((item): item is FormRow => Boolean(item))
+}
+
+function sameRows(previous: FormRow[], next: FormRow[]) {
+  return (
+    previous.length === next.length &&
+    previous.every((row, index) => {
+      const candidate = next[index]
+      return (
+        row.node.id === candidate.node.id &&
+        row.node.selected === candidate.node.selected &&
+        row.node.data === candidate.node.data &&
+        row.template === candidate.template &&
+        row.value === candidate.value
+      )
+    })
+  )
+}
+
+watchEffect(() => {
+  const next = buildRows()
+  if (!sameRows(rows.value, next)) {
+    rows.value = next
+  }
+})
 </script>
 
 <template>

@@ -145,6 +145,7 @@ const workflowName = ref(props.workflow?.name ?? props.workflowName)
 const viewport = ref(props.workflow?.viewport ?? { x: 0, y: 0, zoom: 1 })
 const edgeEpoch = ref(0)
 const pointer = ref<{ x: number; y: number } | null>(null)
+const nodeDragging = ref(false)
 const readonly = computed(() => props.readonly)
 
 function refreshNodeInternals(ids?: string[]) {
@@ -157,9 +158,23 @@ function refreshNodeInternals(ids?: string[]) {
   }, 32)
 }
 
-const displayEdges = computed(() => {
-  const selected = new Set(nodes.value.filter((node) => node.selected).map((node) => node.id))
-  return toDisplayEdges(nodes.value, edges.value).map((edge) => {
+const collapsedKey = computed(() =>
+  nodes.value
+    .filter((node) => node.data.collapsed)
+    .map((node) => node.id)
+    .join('\n'),
+)
+const selectedKey = computed(() =>
+  nodes.value
+    .filter((node) => node.selected)
+    .map((node) => node.id)
+    .join('\n'),
+)
+const displayEdges = ref<CiciEdge[]>([])
+
+function rebuildDisplayEdges() {
+  const selected = new Set(selectedKey.value ? selectedKey.value.split('\n') : [])
+  displayEdges.value = toDisplayEdges(nodes.value, edges.value).map((edge) => {
     const related = selected.size === 0 || selected.has(edge.source) || selected.has(edge.target)
     const color = edge.data?.color ?? '#94a3b8'
     return {
@@ -170,9 +185,13 @@ const displayEdges = computed(() => {
       data: { ...edge.data, epoch: edgeEpoch.value },
     }
   })
-})
+}
 
-const issues = computed<GraphIssue[]>(() => {
+watch([collapsedKey, selectedKey, edges, edgeEpoch], rebuildDisplayEdges, { immediate: true })
+
+const issues = ref<GraphIssue[]>([])
+
+function recomputeIssues() {
   const list: GraphIssue[] = []
   for (const node of nodes.value) {
     list.push(...validateNode(node, resolveNodeTemplate(node), edges.value, props.validateField))
@@ -190,8 +209,30 @@ const issues = computed<GraphIssue[]>(() => {
       list.push({ id: `edge:${edge.id}`, message: `连线 ${edge.id}: ${error}` })
     }
   }
-  return list
-})
+  issues.value = list
+}
+
+function onlyNodePositionsChanged(previous: CiciNode[] | undefined, next: CiciNode[]) {
+  if (!previous || previous.length !== next.length) {
+    return false
+  }
+  for (let index = 0; index < next.length; index += 1) {
+    const before = previous[index]
+    const after = next[index]
+    if (before === after) {
+      continue
+    }
+    if (
+      before.id !== after.id ||
+      before.type !== after.type ||
+      before.data !== after.data ||
+      before.selected !== after.selected
+    ) {
+      return false
+    }
+  }
+  return true
+}
 
 const issueCount = computed(() => {
   const messages = new Set(issues.value.map((issue) => issue.message))
@@ -213,6 +254,7 @@ function applySnapshot(next: EditorSnapshot) {
   nodes.value = next.nodes
   edges.value = next.edges
   exposedFields.value = next.exposedFields
+  recomputeIssues()
 }
 
 function emitWorkflow() {
@@ -228,15 +270,24 @@ function emitWorkflow() {
   )
 }
 
-watch([nodes, edges, exposedFields], emitWorkflow, { deep: true })
+watch([nodes, edges, exposedFields], () => {
+  if (nodeDragging.value) {
+    return
+  }
+  emitWorkflow()
+  recomputeIssues()
+})
 
-watch(
-  [nodes, edges],
-  () => {
-    refreshNodeInternals()
-  },
-  { deep: true },
-)
+watch(nodes, (next, previous) => {
+  if (nodeDragging.value || onlyNodePositionsChanged(previous, next)) {
+    return
+  }
+  refreshNodeInternals()
+})
+
+watch(edges, () => {
+  refreshNodeInternals()
+})
 
 function isConnected(nodeId: string, fieldName: string) {
   return edges.value.some((edge) => edge.target === nodeId && edge.targetHandle === fieldName)
@@ -667,6 +718,13 @@ function toChangeList<T>(changes: T[] | NodeChangeset | EdgeChangeset): T[] {
   return changes.toArray() as T[]
 }
 
+function onNodeDragStop() {
+  nodeDragging.value = false
+  void nextTick(() => {
+    emitWorkflow()
+  })
+}
+
 function onNodesChange(changeset: NodeChange[] | NodeChangeset) {
   const changes = toChangeList<NodeChange>(changeset)
   const removed = readonly.value
@@ -750,6 +808,7 @@ function loadWorkflow(raw: Workflow | unknown) {
   viewport.value = result.workflow.viewport
   warnings.value = result.warnings
   syncAllNodePorts()
+  recomputeIssues()
   nextTick(() => flow.fitView())
 }
 
@@ -1073,6 +1132,8 @@ defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
           :pro-options="{ hideAttribution: true }"
           @nodes-change="onNodesChange"
           @edges-change="onEdgesChange"
+          @node-drag-start="nodeDragging = true"
+          @node-drag-stop="onNodeDragStop"
           @connect="onConnect"
           @connect-start="onConnectStart"
           @connect-end="onConnectEnd"
