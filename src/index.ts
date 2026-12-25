@@ -29,4 +29,5 @@ export { builtinPreviewRenderers, mergePreviewRenderers, matchPreviewRenderer } 
 export { getLoadedPreviewLibraries } from './preview/loaders'
 export { getPreviewThumbnail, clearPreviewThumbnails } from './preview/thumbnail'
 export type * from './types'
+export type { CiciLocale } from './core/nodeLocale'
 export type { NodeExecutor, NodeExecutorContext, RuntimeHooks, RuntimeResult, RuntimeRunOptions } from './runtime/createRuntime'

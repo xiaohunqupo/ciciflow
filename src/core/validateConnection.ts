@@ -79,6 +79,136 @@ function instanceHandle(
   return Boolean(handle && node.data[side][handle])
 }
 
+interface ResolvedPort {
+  type: FieldType
+  nodeType: string
+}
+
+function isPassthroughNode(node: CiciNode | undefined): boolean {
+  return Boolean(
+    node &&
+      (node.data.kind === 'connector' ||
+        node.type === 'connector' ||
+        node.data.type === 'any_relay'),
+  )
+}
+
+function edgesWithConnection(edges: CiciEdge[], connection: ConnectionLike, ignoreEdgeId?: string): CiciEdge[] {
+  const base = ignoreEdgeId ? edges.filter((edge) => edge.id !== ignoreEdgeId) : edges
+  if (!connection.source || !connection.target) {
+    return base
+  }
+  const exists = base.some(
+    (edge) =>
+      edge.source === connection.source &&
+      edge.target === connection.target &&
+      edge.sourceHandle === connection.sourceHandle &&
+      edge.targetHandle === connection.targetHandle,
+  )
+  if (exists) {
+    return base
+  }
+  return [
+    ...base,
+    {
+      id: '__candidate__',
+      source: connection.source,
+      target: connection.target,
+      sourceHandle: connection.sourceHandle,
+      targetHandle: connection.targetHandle,
+    },
+  ]
+}
+
+function resolveUpstreamPorts(
+  nodeId: string,
+  handle: string | null | undefined,
+  nodes: CiciNode[],
+  edges: CiciEdge[],
+  registry: TemplateRegistry,
+  seen: Set<string>,
+): ResolvedPort[] {
+  const node = nodes.find((item) => item.id === nodeId)
+  if (!node) {
+    return []
+  }
+  if (!isPassthroughNode(node)) {
+    const output = handle ? registry.resolve(node)?.outputs[handle] : undefined
+    return output ? [{ type: output.type, nodeType: node.data.type }] : []
+  }
+  if (seen.has(nodeId)) {
+    return []
+  }
+  seen.add(nodeId)
+  const ports: ResolvedPort[] = []
+  for (const edge of edges) {
+    if (edge.target !== nodeId || (handle && edge.targetHandle !== handle)) {
+      continue
+    }
+    ports.push(...resolveUpstreamPorts(edge.source, edge.sourceHandle, nodes, edges, registry, seen))
+  }
+  return ports
+}
+
+function resolveDownstreamPorts(
+  nodeId: string,
+  handle: string | null | undefined,
+  nodes: CiciNode[],
+  edges: CiciEdge[],
+  registry: TemplateRegistry,
+  seen: Set<string>,
+): ResolvedPort[] {
+  const node = nodes.find((item) => item.id === nodeId)
+  if (!node) {
+    return []
+  }
+  if (!isPassthroughNode(node)) {
+    const input = handle ? registry.resolve(node)?.inputs[handle] : undefined
+    return input ? [{ type: input.type, nodeType: node.data.type }] : []
+  }
+  if (seen.has(nodeId)) {
+    return []
+  }
+  seen.add(nodeId)
+  const ports: ResolvedPort[] = []
+  for (const edge of edges) {
+    if (edge.source !== nodeId || (handle && edge.sourceHandle !== handle)) {
+      continue
+    }
+    ports.push(...resolveDownstreamPorts(edge.target, edge.targetHandle, nodes, edges, registry, seen))
+  }
+  return ports
+}
+
+function connectorPathError(
+  connection: ConnectionLike,
+  nodes: CiciNode[],
+  edges: CiciEdge[],
+  registry: TemplateRegistry,
+  ignoreEdgeId: string | undefined,
+  extra?: TypeCompatibility,
+): string | null {
+  const sourceNode = nodes.find((node) => node.id === connection.source)
+  const targetNode = nodes.find((node) => node.id === connection.target)
+  if (!isPassthroughNode(sourceNode) && !isPassthroughNode(targetNode)) {
+    return null
+  }
+  const pathEdges = edgesWithConnection(edges, connection, ignoreEdgeId)
+  const sources = resolveUpstreamPorts(connection.source!, connection.sourceHandle, nodes, pathEdges, registry, new Set())
+  const targets = resolveDownstreamPorts(connection.target!, connection.targetHandle, nodes, pathEdges, registry, new Set())
+  for (const source of sources) {
+    for (const target of targets) {
+      if (!namesCompatible(source.type, target.type, extra)) {
+        return `类型不兼容：${source.type.name} 不能连接到 ${target.type.name}`
+      }
+      if (!cardinalityCompatible(source.type, target.type, target.nodeType)) {
+        return `基数不兼容：${source.type.cardinality} 不能连接到 ${target.type.cardinality}`
+      }
+    }
+  }
+  return null
+}
+
 export function validateConnection(
   connection: ConnectionLike,
   nodes: CiciNode[],
@@ -131,6 +261,10 @@ export function validateConnection(
     }
     if (!cardinalityCompatible(output.type, input.type, targetNode.data.type)) {
       return `基数不兼容：${output.type.cardinality} 不能连接到 ${input.type.cardinality}`
+    }
+    const pathError = connectorPathError(connection, nodes, edges, registry, ignoreEdgeId, extra)
+    if (pathError) {
+      return pathError
     }
   }
 

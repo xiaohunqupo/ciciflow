@@ -11,7 +11,7 @@ const props = defineProps<{
   id: string
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 const store = useLibrary()
 const file = computed(() => store.getFile(props.id))
@@ -55,6 +55,7 @@ function goBrowse(): void {
         v-model:workflow="workflow"
         :templates="demoTemplates"
         :workflow-name="file.name"
+        :locale="locale"
       />
     </div>
     <div v-else class="edit-missing">

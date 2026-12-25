@@ -90,6 +90,129 @@ describe('validateConnection', () => {
     ).toBeNull()
   })
 
+  it('rejects a type mismatch that goes through a connector', () => {
+    const nodes = [node('string_input', 'text'), node('connector', 'relay'), node('add', 'sum')]
+    const edges = [
+      { id: 'e1', source: 'text', target: 'relay', sourceHandle: 'value', targetHandle: 'value' },
+    ]
+    expect(
+      validateConnection(
+        { source: 'relay', sourceHandle: 'value', target: 'sum', targetHandle: 'a' },
+        nodes,
+        edges,
+        registry,
+      ),
+    ).toMatch(/类型不兼容/)
+    expect(
+      validateConnection(
+        { source: 'text', sourceHandle: 'value', target: 'relay', targetHandle: 'value' },
+        nodes,
+        [{ id: 'e2', source: 'relay', target: 'sum', sourceHandle: 'value', targetHandle: 'a' }],
+        registry,
+      ),
+    ).toMatch(/类型不兼容/)
+  })
+
+  it('allows a compatible value to pass through a connector', () => {
+    const nodes = [node('integer_input', 'n'), node('connector', 'relay'), node('add', 'sum')]
+    const edges = [
+      { id: 'e1', source: 'n', target: 'relay', sourceHandle: 'value', targetHandle: 'value' },
+    ]
+    expect(
+      validateConnection(
+        { source: 'relay', sourceHandle: 'value', target: 'sum', targetHandle: 'a' },
+        nodes,
+        edges,
+        registry,
+      ),
+    ).toBeNull()
+  })
+
+  it('rejects a collection that reaches a single input through a connector', () => {
+    const nodes = [node('integer_range', 'range'), node('connector', 'relay'), node('add', 'sum')]
+    const edges = [
+      { id: 'e1', source: 'range', target: 'relay', sourceHandle: 'collection', targetHandle: 'value' },
+    ]
+    expect(
+      validateConnection(
+        { source: 'relay', sourceHandle: 'value', target: 'sum', targetHandle: 'a' },
+        nodes,
+        edges,
+        registry,
+      ),
+    ).toMatch(/基数不兼容/)
+  })
+
+  it('rejects a type mismatch that goes through Any Relay', () => {
+    const nodes = [node('string_input', 'text'), node('any_relay', 'relay'), node('add', 'sum')]
+    const edges = [
+      { id: 'e1', source: 'text', target: 'relay', sourceHandle: 'value', targetHandle: 'value' },
+    ]
+    expect(
+      validateConnection(
+        { source: 'relay', sourceHandle: 'value', target: 'sum', targetHandle: 'a' },
+        nodes,
+        edges,
+        registry,
+      ),
+    ).toMatch(/类型不兼容/)
+    expect(
+      validateConnection(
+        { source: 'text', sourceHandle: 'value', target: 'relay', targetHandle: 'value' },
+        nodes,
+        [{ id: 'e2', source: 'relay', target: 'sum', sourceHandle: 'value', targetHandle: 'a' }],
+        registry,
+      ),
+    ).toMatch(/类型不兼容/)
+  })
+
+  it('allows a compatible value to pass through Any Relay', () => {
+    const nodes = [node('integer_input', 'n'), node('any_relay', 'relay'), node('add', 'sum')]
+    const edges = [
+      { id: 'e1', source: 'n', target: 'relay', sourceHandle: 'value', targetHandle: 'value' },
+    ]
+    expect(
+      validateConnection(
+        { source: 'relay', sourceHandle: 'value', target: 'sum', targetHandle: 'a' },
+        nodes,
+        edges,
+        registry,
+      ),
+    ).toBeNull()
+  })
+
+  it('checks a path that mixes Connector and Any Relay', () => {
+    const nodes = [
+      node('string_input', 'text'),
+      node('connector', 'wire'),
+      node('any_relay', 'relay'),
+      node('add', 'sum'),
+    ]
+    const edges = [
+      { id: 'e1', source: 'text', target: 'wire', sourceHandle: 'value', targetHandle: 'value' },
+      { id: 'e2', source: 'wire', target: 'relay', sourceHandle: 'value', targetHandle: 'value' },
+    ]
+    expect(
+      validateConnection(
+        { source: 'relay', sourceHandle: 'value', target: 'sum', targetHandle: 'a' },
+        nodes,
+        edges,
+        registry,
+      ),
+    ).toMatch(/类型不兼容/)
+  })
+
+  it('revalidates an existing connector path', () => {
+    const nodes = [node('string_input', 'text'), node('connector', 'relay'), node('add', 'sum')]
+    const edges = [
+      { id: 'e1', source: 'text', target: 'relay', sourceHandle: 'value', targetHandle: 'value' },
+      { id: 'e2', source: 'relay', target: 'sum', sourceHandle: 'value', targetHandle: 'a' },
+    ]
+    expect(validateConnection(edges[1]!, nodes, edges.filter((edge) => edge.id !== 'e2'), registry, 'e2')).toMatch(
+      /类型不兼容/,
+    )
+  })
+
   it('rejects cycles and self connections', () => {
     const nodes = [node('any_relay', 'a'), node('any_relay', 'b')]
     expect(

@@ -32,10 +32,12 @@ const props = withDefaults(
 const ctx = useCiciContext()
 const renaming = ref(false)
 const draft = ref('')
+const node = computed(() => ctx.nodes.value.find((item) => item.id === props.id))
 const template = computed(() => {
-  const node = ctx.nodes.value.find((item) => item.id === props.id)
-  return node ? ctx.resolveNodeTemplate(node) : ctx.registry.get(props.data.type)
+  const resolved = node.value ? ctx.resolveNodeTemplate(node.value) : ctx.registry.get(props.data.type)
+  return resolved ? ctx.displayTemplate(resolved) : undefined
 })
+const title = computed(() => (node.value ? ctx.displayNodeTitle(node.value) : props.data.title))
 const issues = computed(() => ctx.issues.value.filter((issue) => issue.nodeId === props.id))
 
 const status = computed(() => {
@@ -74,7 +76,7 @@ function startRename() {
   if (ctx.readonly.value) {
     return
   }
-  draft.value = props.data.title
+  draft.value = title.value
   renaming.value = true
 }
 
@@ -106,7 +108,7 @@ function commitRename() {
       @blur="commitRename"
       @enter="commitRename"
     />
-    <strong v-else class="cici-node__title" :title="data.title" @dblclick="startRename">{{ data.title }}</strong>
+    <strong v-else class="cici-node__title" :title="title" @dblclick="startRename">{{ title }}</strong>
     <t-tooltip v-if="status !== 'idle'" :content="statusTip" placement="top">
       <span class="cici-node__status nodrag" :class="`is-${status}`" tabindex="0">
         <loading-icon v-if="status === 'running'" />

@@ -21,12 +21,20 @@ import {
   type NodeMouseEvent,
 } from '@xyflow/vue'
 import { copySelection, pasteClipboard, type ClipboardPayload } from '../../core/clipboard'
+import {
+  classifyPasteText,
+  createClipboardToken,
+  findPasteTemplate,
+  isImageFile,
+  isInternalClipboardText,
+} from '../../core/pasteContent'
 import { expandConnectorDeletion, toDisplayEdges } from '../../core/collapse'
 import { fieldColor, mergeFieldTypes } from '../../core/fieldTypes'
 import { HistoryStack, type EditorSnapshot } from '../../core/history'
 import { createId } from '../../core/ids'
 import { buildNode } from '../../core/buildNode'
 import { TemplateRegistry } from '../../core/templates'
+import { displayNodeTitle, localizeTemplate, type CiciLocale } from '../../core/nodeLocale'
 import { validateConnection } from '../../core/validateConnection'
 import { validateNode } from '../../core/validateNode'
 import {
@@ -39,6 +47,8 @@ import { ciciContextKey } from '../../composables/context'
 import { collectDownstream, invalidateRunState, syncNodePorts } from '../../core/ports'
 import { createRuntime, type NodeExecutor } from '../../runtime/createRuntime'
 import { pickPreviewValue } from '../../runtime/previewValue'
+import { mimeFromName } from '../../preview/fileValue'
+import type { FileValue } from '../../types/file'
 import { demoExecutors } from '../../runtime/demoExecutors'
 import type { FieldTypeMap } from '../../types/field'
 import type { CiciEdge, CiciNode, GraphIssue, NodeTemplate } from '../../types/node'
@@ -85,6 +95,7 @@ const props = withDefaults(
     workflowName?: string
     readonly?: boolean
     hideBrand?: boolean
+    locale?: CiciLocale
   }>(),
   {
     templates: () => [],
@@ -94,6 +105,7 @@ const props = withDefaults(
     workflowName: 'Untitled',
     readonly: false,
     hideBrand: false,
+    locale: 'zh',
   },
 )
 
@@ -109,8 +121,24 @@ const nodeViews = computed(() => props.nodeViews ?? {})
 const previewRenderers = computed(() => props.previewRenderers ?? [])
 const runController = ref<AbortController | null>(null)
 
+const locale = computed(() => props.locale ?? 'zh')
+
 function resolveNodeTemplate(node: CiciNode): NodeTemplate | undefined {
   return registry.resolve(node)
+}
+
+function displayTemplate(template: NodeTemplate): NodeTemplate {
+  return localizeTemplate(template, locale.value)
+}
+
+const pickerTemplates = computed(() => {
+  void locale.value
+  void props.templates
+  return registry.list().map((template) => displayTemplate(template))
+})
+
+function titleOf(node: CiciNode): string {
+  return displayNodeTitle(node, resolveNodeTemplate(node), locale.value)
 }
 
 function syncRegistryExtensions() {
@@ -139,6 +167,8 @@ const pendingConnect = ref<Connection | null>(null)
 const pendingPoint = ref<{ x: number; y: number } | null>(null)
 const menu = ref({ open: false, x: 0, y: 0, nodeId: undefined as string | undefined })
 const clipboard = ref<ClipboardPayload | null>(null)
+const clipboardToken = ref<string | null>(null)
+const pasteKeepsExternal = ref(false)
 const history = new HistoryStack()
 const fileInput = ref<HTMLInputElement | null>(null)
 const root = ref<HTMLElement | null>(null)
@@ -196,7 +226,15 @@ const issues = ref<GraphIssue[]>([])
 function recomputeIssues() {
   const list: GraphIssue[] = []
   for (const node of nodes.value) {
-    list.push(...validateNode(node, resolveNodeTemplate(node), edges.value, props.validateField))
+    const template = resolveNodeTemplate(node)
+    const shown = template ? displayTemplate(template) : undefined
+    const issuesForNode = validateNode(
+      { ...node, data: { ...node.data, title: titleOf(node) } },
+      shown,
+      edges.value,
+      props.validateField,
+    )
+    list.push(...issuesForNode)
   }
   for (const edge of edges.value) {
     const error = validateConnection(
@@ -208,10 +246,22 @@ function recomputeIssues() {
       { typeCompatibility: props.typeCompatibility, allowUnresolvedHandles: true },
     )
     if (error && !error.includes('展开')) {
-      list.push({ id: `edge:${edge.id}`, message: `连线 ${edge.id}: ${error}` })
+      list.push({
+        id: `edge:${edge.id}`,
+        nodeId: edge.target,
+        message: `连线 ${edge.id}: ${error}`,
+      })
     }
   }
   issues.value = list
+  const hasTypeIssue = list.some(
+    (issue) => issue.message.includes('类型不兼容') || issue.message.includes('基数不兼容'),
+  )
+  if (!hasTypeIssue) {
+    warnings.value = warnings.value.filter(
+      (warning) => !warning.includes('类型不兼容') && !warning.includes('基数不兼容'),
+    )
+  }
 }
 
 function onlyNodePositionsChanged(previous: CiciNode[] | undefined, next: CiciNode[]) {
@@ -271,6 +321,10 @@ function emitWorkflow() {
     }),
   )
 }
+
+watch(locale, () => {
+  recomputeIssues()
+})
 
 watch([nodes, edges, exposedFields], () => {
   if (nodeDragging.value) {
@@ -385,7 +439,10 @@ provide(ciciContextKey, {
   issues,
   exposedFields,
   readonly,
+  locale,
   resolveNodeTemplate,
+  displayTemplate,
+  displayNodeTitle: titleOf,
   updateField,
   resetField,
   toggleCollapsed,
@@ -428,6 +485,11 @@ function colorFor(connection: Connection): string {
   return fieldColor(output?.type.name ?? 'Any', fieldTypes.value)
 }
 
+function showConnectionError(error: string) {
+  warnings.value = [error]
+  sideTab.value = 'issues'
+}
+
 function onConnect(connection: Connection) {
   if (readonly.value) {
     return
@@ -436,7 +498,7 @@ function onConnect(connection: Connection) {
     typeCompatibility: props.typeCompatibility,
   })
   if (error) {
-    warnings.value = [error]
+    showConnectionError(error)
     return
   }
   commitHistory()
@@ -545,15 +607,56 @@ function connectToNode(nodeId: string) {
   }
 }
 
+function connectionFromHandles(
+  pending: { source: string; target: string; sourceHandle: string | null; targetHandle: string | null },
+  handle: { nodeId?: string | null; id?: string | null },
+): Connection | null {
+  if (!handle.nodeId) {
+    return null
+  }
+  if (pending.source && pending.sourceHandle) {
+    return {
+      source: pending.source,
+      sourceHandle: pending.sourceHandle,
+      target: handle.nodeId,
+      targetHandle: handle.id ?? null,
+    }
+  }
+  if (pending.target && pending.targetHandle) {
+    return {
+      source: handle.nodeId,
+      sourceHandle: handle.id ?? null,
+      target: pending.target,
+      targetHandle: pending.targetHandle,
+    }
+  }
+  return null
+}
+
 function onConnectEnd(payload: {
   event: MouseEvent | TouchEvent
-  connectionState: { toNode?: { id: string } | null; toHandle?: unknown; isValid?: boolean | null }
+  connectionState: {
+    toNode?: { id: string } | null
+    toHandle?: { nodeId?: string | null; id?: string | null } | null
+    isValid?: boolean | null
+  }
 }) {
   const state = payload.connectionState
   if (readonly.value || !pendingConnect.value) {
     return
   }
   if (state.toHandle) {
+    if (state.isValid === false) {
+      const connection = connectionFromHandles(pendingConnect.value, state.toHandle)
+      const error = connection
+        ? validateConnection(connection, nodes.value, edges.value, registry, undefined, {
+            typeCompatibility: props.typeCompatibility,
+          })
+        : null
+      if (error) {
+        showConnectionError(error)
+      }
+    }
     pendingConnect.value = null
     return
   }
@@ -625,7 +728,7 @@ function onReconnect(payload: EdgeReconnectEvent) {
     typeCompatibility: props.typeCompatibility,
   })
   if (error) {
-    warnings.value = [error]
+    showConnectionError(error)
     return
   }
   commitHistory()
@@ -644,11 +747,42 @@ function onReconnect(payload: EdgeReconnectEvent) {
   invalidateFrom([current.target, connection.target].filter((id): id is string => Boolean(id)))
 }
 
-function onReconnectEnd(payload: { edge: { id: string }; connectionState: { toHandle?: unknown; toNode?: unknown } }) {
+function onReconnectEnd(payload: {
+  edge: { id: string; source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null }
+  connectionState: {
+    toHandle?: { nodeId?: string | null; id?: string | null; type?: string | null } | null
+    toNode?: unknown
+    isValid?: boolean | null
+  }
+}) {
   if (readonly.value) {
     return
   }
   if (payload.connectionState.toHandle || payload.connectionState.toNode) {
+    if (payload.connectionState.isValid === false && payload.connectionState.toHandle?.nodeId) {
+      const handle = payload.connectionState.toHandle
+      const current = payload.edge
+      const connection =
+        handle.type === 'source'
+          ? {
+              source: handle.nodeId!,
+              sourceHandle: handle.id ?? null,
+              target: current.target,
+              targetHandle: current.targetHandle ?? null,
+            }
+          : {
+              source: current.source,
+              sourceHandle: current.sourceHandle ?? null,
+              target: handle.nodeId!,
+              targetHandle: handle.id ?? null,
+            }
+      const error = validateConnection(connection, nodes.value, edges.value, registry, current.id, {
+        typeCompatibility: props.typeCompatibility,
+      })
+      if (error) {
+        showConnectionError(error)
+      }
+    }
     return
   }
   const edgeId = payload.edge.id
@@ -825,6 +959,15 @@ function currentWorkflow() {
 }
 
 async function runWorkflow() {
+  recomputeIssues()
+  const typeIssues = issues.value.filter(
+    (issue) => issue.message.includes('类型不兼容') || issue.message.includes('基数不兼容'),
+  )
+  if (typeIssues.length) {
+    warnings.value = typeIssues.map((issue) => issue.message)
+    sideTab.value = 'issues'
+    return
+  }
   runController.value?.abort()
   const controller = new AbortController()
   runController.value = controller
@@ -959,15 +1102,14 @@ function onKey(event: KeyboardEvent) {
     void runWorkflow()
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c') {
-    clipboard.value = copySelection(nodes.value, edges.value)
+    copyNodes()
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
-    event.preventDefault()
-    paste(event.shiftKey)
+    pasteKeepsExternal.value = event.shiftKey
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') {
     event.preventDefault()
-    clipboard.value = copySelection(nodes.value, edges.value)
+    copyNodes()
     paste(false)
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
@@ -987,6 +1129,134 @@ function onKey(event: KeyboardEvent) {
   if (event.key === 'Delete' || event.key === 'Backspace') {
     deleteSelection()
   }
+}
+
+function canHandleClipboard(event: Event): boolean {
+  if (readonly.value || isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
+    return false
+  }
+  const rootEl = root.value
+  if (!rootEl) {
+    return false
+  }
+  const target = event.target
+  if (target instanceof Node && rootEl.contains(target)) {
+    return true
+  }
+  const active = document.activeElement
+  return Boolean(active && rootEl.contains(active)) || !active || active === document.body || active === document.documentElement
+}
+
+function copyNodes() {
+  const payload = copySelection(nodes.value, edges.value)
+  clipboard.value = payload
+  if (!payload.nodes.length) {
+    clipboardToken.value = null
+    return
+  }
+  clipboardToken.value = createClipboardToken(createId('clip'))
+  void navigator.clipboard?.writeText(clipboardToken.value).catch(() => undefined)
+}
+
+function onCopy(event: ClipboardEvent) {
+  if (!canHandleClipboard(event)) {
+    return
+  }
+  if (!clipboard.value?.nodes.length || !clipboardToken.value) {
+    copyNodes()
+  }
+  if (!clipboardToken.value) {
+    return
+  }
+  event.clipboardData?.setData('text/plain', clipboardToken.value)
+  event.preventDefault()
+}
+
+function readClipboardFile(file: File): Promise<FileValue> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      resolve({
+        url: String(reader.result ?? ''),
+        name: file.name,
+        mime: file.type || mimeFromName(file.name),
+        size: file.size,
+      })
+    }
+    reader.onerror = () => reject(reader.error ?? new Error('无法读取文件'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function pasteOrigin(): { x: number; y: number } {
+  if (pointer.value) {
+    return pointer.value
+  }
+  const rect = canvas.value?.getBoundingClientRect()
+  return flow.screenToFlowPosition({
+    x: (rect?.left ?? 0) + (rect?.width ?? 800) / 2,
+    y: (rect?.top ?? 0) + (rect?.height ?? 600) / 2,
+  })
+}
+
+function createValueNode(kind: 'image' | 'file' | 'integer' | 'float' | 'string', value: unknown, index: number) {
+  const match = findPasteTemplate(registry.list(), kind)
+  if (!match) {
+    return null
+  }
+  const origin = pasteOrigin()
+  const node = buildNode(match.template, {
+    x: origin.x - 160 + index * 36,
+    y: origin.y - 40 + index * 36,
+  })
+  node.data.inputs[match.fieldName] = { name: match.fieldName, value }
+  return node
+}
+
+async function pasteExternal(data: DataTransfer) {
+  const files = [...data.files]
+  const created: CiciNode[] = []
+  if (files.length) {
+    for (const [index, file] of files.entries()) {
+      const value = await readClipboardFile(file)
+      const node = createValueNode(isImageFile(file) ? 'image' : 'file', value, index)
+      if (node) {
+        created.push(node)
+      }
+    }
+  } else {
+    const classified = classifyPasteText(data.getData('text/plain'))
+    if (classified) {
+      const node = createValueNode(classified.kind, classified.value, 0)
+      if (node) {
+        created.push(node)
+      }
+    }
+  }
+  if (!created.length) {
+    return
+  }
+  commitHistory()
+  const synced = created.map((node) => {
+    const template = resolveNodeTemplate(node)
+    return template ? syncNodePorts(node, template, edges.value, { preserveUnknown: !props.resolveTemplate }) : node
+  })
+  nodes.value = [...nodes.value.map((node) => ({ ...node, selected: false })), ...synced.map((node) => ({ ...node, selected: true }))]
+}
+
+function onPaste(event: ClipboardEvent) {
+  if (!canHandleClipboard(event) || !event.clipboardData) {
+    return
+  }
+  const text = event.clipboardData.getData('text/plain')
+  event.preventDefault()
+  if (isInternalClipboardText(text, clipboardToken.value) && clipboard.value?.nodes.length) {
+    paste(pasteKeepsExternal.value)
+    pasteKeepsExternal.value = false
+    return
+  }
+  pasteKeepsExternal.value = false
+  void pasteExternal(event.clipboardData)
 }
 
 function paste(keepExternal: boolean) {
@@ -1069,6 +1339,8 @@ onMounted(() => {
   }
   root.value?.focus()
   window.addEventListener('keydown', onKey)
+  window.addEventListener('copy', onCopy)
+  window.addEventListener('paste', onPaste)
 })
 
 watch(
@@ -1092,6 +1364,8 @@ watch(
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKey)
+  window.removeEventListener('copy', onCopy)
+  window.removeEventListener('paste', onPaste)
   menu.value.open = false
   runController.value?.abort()
 })
@@ -1155,10 +1429,10 @@ defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
         </VueFlow>
         <NodePicker
           :open="pickerOpen"
-          :templates="registry.list()"
+          :templates="pickerTemplates"
           :query-filter="pickerFilter"
           :hint="pickerHint"
-          @pick="pickTemplate"
+          @pick="(template) => pickTemplate(registry.get(template.type) ?? template)"
           @close="closePicker"
         />
         <ContextMenu
@@ -1166,9 +1440,9 @@ defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
           :x="menu.x"
           :y="menu.y"
           :node-id="menu.nodeId"
-          @copy="clipboard = copySelection(nodes, edges); menu.open = false"
+          @copy="copyNodes(); menu.open = false"
           @paste="paste(false); menu.open = false"
-          @duplicate="clipboard = copySelection(nodes, edges); paste(false); menu.open = false"
+          @duplicate="copyNodes(); paste(false); menu.open = false"
           @remove="deleteSelection(); menu.open = false"
           @collapse="menu.nodeId && toggleCollapsed(menu.nodeId); menu.open = false"
           @fit="menu.nodeId && flow.fitView({ nodes: [{ id: menu.nodeId }] }); menu.open = false"

@@ -10,7 +10,7 @@ import { useI18n } from '../i18n'
 import { useLibrary } from '../store'
 import { useRouter } from 'vue-router'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 const store = useLibrary()
 const { files, activeId, activeFile, isEmpty } = store
@@ -107,6 +107,7 @@ function openEdit(): void {
             :workflow="activeFile.workflow"
             :templates="demoTemplates"
             :workflow-name="activeFile.name"
+            :locale="locale"
           />
           <t-button class="preview-edit" theme="primary" @click="openEdit">
             {{ t('browse.edit') }}

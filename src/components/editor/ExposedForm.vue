@@ -33,7 +33,8 @@ function buildRows(): FormRow[] {
   return ctx.exposedFields.value
     .map((item) => {
       const node = ctx.nodes.value.find((entry) => entry.id === item.nodeId)
-      const template = node ? ctx.resolveNodeTemplate(node)?.inputs[item.fieldName] : undefined
+      const resolved = node ? ctx.resolveNodeTemplate(node) : undefined
+      const template = resolved ? ctx.displayTemplate(resolved).inputs[item.fieldName] : undefined
       return node && template
         ? {
             node,
@@ -79,7 +80,7 @@ watchEffect(() => {
         :class="{ 'is-active': row.node.selected }"
         @click="emit('focus', row.node.id)"
       >
-        <t-list-item-meta :title="`${row.node.data.title} / ${row.template.title}`">
+        <t-list-item-meta :title="`${ctx.displayNodeTitle(row.node)} / ${row.template.title}`">
           <template #description>
             <FieldInput
               :template="row.template"

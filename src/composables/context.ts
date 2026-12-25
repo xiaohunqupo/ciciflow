@@ -9,6 +9,7 @@ import type { CiciEdge, CiciNode, GraphIssue, NodeTemplate } from '../types/node
 import type { ExposedField } from '../types/workflow'
 import type { PreviewRenderer } from '../types/preview'
 import type { TemplateRegistry } from '../core/templates'
+import type { CiciLocale } from '../core/nodeLocale'
 
 export interface CiciContext {
   registry: TemplateRegistry
@@ -21,7 +22,10 @@ export interface CiciContext {
   issues: Ref<GraphIssue[]>
   exposedFields: Ref<ExposedField[]>
   readonly: Ref<boolean>
+  locale: ComputedRef<CiciLocale>
   resolveNodeTemplate: (node: CiciNode) => NodeTemplate | undefined
+  displayTemplate: (template: NodeTemplate) => NodeTemplate
+  displayNodeTitle: (node: CiciNode) => string
   updateField: (nodeId: string, fieldName: string, value: unknown) => void
   resetField: (nodeId: string, fieldName: string) => void
   toggleCollapsed: (nodeId: string) => void

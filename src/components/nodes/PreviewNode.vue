@@ -15,6 +15,11 @@ const props = defineProps<NodeProps>()
 const nodeData = computed(() => props.data as CiciNodeData)
 const ctx = useCiciContext()
 
+const fieldTitle = computed(() => {
+  const resolved = ctx.registry.get('preview')
+  return resolved ? ctx.displayTemplate(resolved).inputs.value?.title ?? 'Value' : 'Value'
+})
+
 const preview = computed(() => {
   if (nodeData.value.previewValue != null) {
     return nodeData.value.previewValue
@@ -31,10 +36,10 @@ const preview = computed(() => {
     <NodeHeader :id="id" :data="nodeData" :collapsible="false" />
     <div class="cici-node__body">
       <div class="cici-field is-input is-stacked">
-        <FieldHandle id="value" type="target" color="#94a3b8" title="Value · Any" />
+        <FieldHandle id="value" type="target" color="#94a3b8" :title="`${fieldTitle} · Any`" />
         <div class="cici-field__body">
           <div class="cici-field__main">
-            <span class="cici-field__label">Value</span>
+            <span class="cici-field__label">{{ fieldTitle }}</span>
           </div>
           <PreviewPane compact :value="preview" :renderers="ctx.previewRenderers.value" />
         </div>

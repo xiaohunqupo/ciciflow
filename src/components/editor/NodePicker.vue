@@ -6,6 +6,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ChevronDownIcon, ChevronRightIcon, SearchIcon } from 'tdesign-icons-vue-next'
 import { Empty as TEmpty, Input as TInput } from 'tdesign-vue-next'
+import { templateSearchText } from '../../core/nodeLocale'
 import type { NodeTemplate } from '../../types/node'
 
 const props = defineProps<{
@@ -28,7 +29,7 @@ const active = ref(0)
 const words = computed(() => query.value.trim().toLowerCase().split(/\s+/).filter(Boolean))
 
 function haystack(template: NodeTemplate): string {
-  return [template.title, template.type, template.category, template.description, ...template.tags].join(' ').toLowerCase()
+  return templateSearchText(template)
 }
 
 function rank(template: NodeTemplate): number {

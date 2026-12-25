@@ -27,13 +27,13 @@ function onChange(value: string | number) {
 <template>
   <div class="cici-notes" :class="{ 'is-selected': selected }">
     <header :class="DRAG_HANDLE_CLASS">
-      <strong class="cici-node__title">Notes</strong>
+      <strong class="cici-node__title">{{ ctx.locale.value === 'zh' ? '便签' : 'Notes' }}</strong>
     </header>
     <t-textarea
       class="nodrag nowheel"
       :value="nodeData.notes ?? ''"
       :autosize="{ minRows: 5, maxRows: 10 }"
-      placeholder="写下说明"
+      :placeholder="ctx.locale.value === 'zh' ? '写下说明' : 'Write a note'"
       :disabled="ctx.readonly.value"
       @change="onChange"
     />

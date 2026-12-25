@@ -19,7 +19,10 @@ const nodeData = computed(() => props.data as CiciNodeData)
 const ctx = useCiciContext()
 
 const node = computed(() => ctx.nodes.value.find((item) => item.id === props.id))
-const template = computed(() => (node.value ? ctx.resolveNodeTemplate(node.value) : ctx.registry.get(nodeData.value.type)))
+const template = computed(() => {
+  const resolved = node.value ? ctx.resolveNodeTemplate(node.value) : ctx.registry.get(nodeData.value.type)
+  return resolved ? ctx.displayTemplate(resolved) : undefined
+})
 const customView = computed(() => ctx.nodeViews.value[nodeData.value.type])
 const nodeIssues = computed(() => ctx.issues.value.filter((issue) => issue.nodeId === props.id))
 const invalid = computed(() => nodeIssues.value.length > 0)
