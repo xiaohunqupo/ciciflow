@@ -777,12 +777,22 @@
   margin-top: 4px;
 }
 
-.vue-flow__edge.is-dimmed .vue-flow__edge-path {
+.vue-flow__edge.is-dimmed .vue-flow__edge-path,
+.vue-flow__edge.is-dimmed .cici-edge__end {
   opacity: 0.2;
 }
 
 .vue-flow__edge .vue-flow__edge-path {
   stroke-width: 2;
+}
+
+.cici-edge__end,
+.cici-edge__measure {
+  pointer-events: none;
+}
+
+.cici-edge__measure {
+  stroke: none;
 }
 
 .vue-flow.is-connecting .vue-flow__handle:not(.connecting):not(.connectingto) {

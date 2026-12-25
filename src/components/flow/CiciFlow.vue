@@ -50,6 +50,7 @@ import NotesNode from '../nodes/NotesNode.vue'
 import PreviewNode from '../nodes/PreviewNode.vue'
 import ConnectorNode from '../nodes/ConnectorNode.vue'
 import CollapsedEdge from '../edges/CollapsedEdge.vue'
+import CiciEdgeView from '../edges/CiciEdge.vue'
 
 const nodeTypes = markRaw({
   cici: markRaw(CiciNodeView),
@@ -58,6 +59,7 @@ const nodeTypes = markRaw({
   connector: markRaw(ConnectorNode),
 })
 const edgeTypes = markRaw({
+  default: markRaw(CiciEdgeView),
   collapsed: markRaw(CollapsedEdge),
 })
 import { Badge as TBadge, RadioButton as TRadioButton, RadioGroup as TRadioGroup } from 'tdesign-vue-next'
