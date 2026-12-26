@@ -4,6 +4,7 @@
 -->
 <script setup lang="ts">
 import type { NodeProps } from '@xyflow/vue'
+import { DRAG_HANDLE_CLASS } from '../../core/ids'
 import type { CiciNodeData } from '../../types/node'
 import FieldHandle from '../fields/FieldHandle.vue'
 
@@ -11,7 +12,7 @@ defineProps<NodeProps>()
 </script>
 
 <template>
-  <div class="cici-connector" :class="{ 'is-selected': selected }">
+  <div class="cici-connector" :class="[DRAG_HANDLE_CLASS, { 'is-selected': selected }]">
     <FieldHandle id="value" type="target" color="#94a3b8" />
     <span />
     <FieldHandle id="value" type="source" color="#94a3b8" />

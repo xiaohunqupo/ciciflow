@@ -72,7 +72,7 @@ const edgeTypes = markRaw({
   default: markRaw(CiciEdgeView),
   collapsed: markRaw(CollapsedEdge),
 })
-import { Badge as TBadge, RadioButton as TRadioButton, RadioGroup as TRadioGroup } from 'tdesign-vue-next'
+import { Badge as TBadge, MessagePlugin, RadioButton as TRadioButton, RadioGroup as TRadioGroup } from 'tdesign-vue-next'
 import Toolbar from '../editor/Toolbar.vue'
 import NodePicker from '../editor/NodePicker.vue'
 import ContextMenu from '../editor/ContextMenu.vue'
@@ -254,14 +254,6 @@ function recomputeIssues() {
     }
   }
   issues.value = list
-  const hasTypeIssue = list.some(
-    (issue) => issue.message.includes('类型不兼容') || issue.message.includes('基数不兼容'),
-  )
-  if (!hasTypeIssue) {
-    warnings.value = warnings.value.filter(
-      (warning) => !warning.includes('类型不兼容') && !warning.includes('基数不兼容'),
-    )
-  }
 }
 
 function onlyNodePositionsChanged(previous: CiciNode[] | undefined, next: CiciNode[]) {
@@ -486,8 +478,11 @@ function colorFor(connection: Connection): string {
 }
 
 function showConnectionError(error: string) {
-  warnings.value = [error]
-  sideTab.value = 'issues'
+  MessagePlugin.closeAll()
+  void MessagePlugin.warning({
+    content: error,
+    duration: 3000,
+  })
 }
 
 function onConnect(connection: Connection) {
@@ -964,7 +959,6 @@ async function runWorkflow() {
     (issue) => issue.message.includes('类型不兼容') || issue.message.includes('基数不兼容'),
   )
   if (typeIssues.length) {
-    warnings.value = typeIssues.map((issue) => issue.message)
     sideTab.value = 'issues'
     return
   }
@@ -1020,7 +1014,7 @@ async function runWorkflow() {
     runController.value = null
   }
   if (!result.ok) {
-    warnings.value = result.nodes.filter((item) => item.status === 'error').map((item) => item.error ?? '运行失败')
+    sideTab.value = 'issues'
   }
 }
 

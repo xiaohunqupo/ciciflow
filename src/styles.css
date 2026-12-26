@@ -508,7 +508,8 @@
 }
 
 .cici-field .cici-handle,
-.cici-node__collapsed .cici-handle {
+.cici-node__collapsed .cici-handle,
+.cici-connector .cici-handle {
   top: 50% !important;
   width: 12px !important;
   height: 12px !important;
@@ -539,8 +540,8 @@
 }
 
 .cici-connector {
-  width: 18px;
-  height: 18px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   background: var(--td-gray-color-7);
   position: relative;
