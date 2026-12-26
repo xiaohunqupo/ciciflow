@@ -2,11 +2,24 @@
   "name": "ciciflow",
   "version": "0.1.0",
   "description": "Generic Vue workflow component library built on @xyflow/vue",
+  "keywords": [
+    "vue",
+    "vue3",
+    "workflow",
+    "vue-flow",
+    "xyflow",
+    "node-editor",
+    "tdesign"
+  ],
+  "homepage": "https://github.com/xiaohunqupo/ciciflow#readme",
+  "bugs": {
+    "url": "https://github.com/xiaohunqupo/ciciflow/issues"
+  },
   "type": "module",
   "license": "MulanPSL-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/xiaohunqupo/ciciflow.git"
+    "url": "git+https://github.com/xiaohunqupo/ciciflow.git"
   },
   "files": [
     "dist",
@@ -24,22 +37,31 @@
     },
     "./style.css": "./dist/ciciflow.css"
   },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "scripts": {
     "dev": "vite --config playground/vite.config.ts",
     "build": "vite build",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
-    "preview": "vite preview --config playground/vite.config.ts"
+    "preview": "vite preview --config playground/vite.config.ts",
+    "prepublishOnly": "npm test && npm run typecheck && npm run build"
   },
   "peerDependencies": {
+    "@xyflow/vue": "^2.1.0",
     "tdesign-icons-vue-next": "^0.4.12",
     "tdesign-vue-next": "^1.21.1",
     "vue": "^3.5.27"
   },
   "dependencies": {
-    "@xyflow/vue": "^2.1.0",
-    "tdesign-icons-vue-next": "^0.4.12",
-    "tdesign-vue-next": "^1.21.1",
     "zod": "^4.6.7"
   },
   "optionalDependencies": {
@@ -51,6 +73,9 @@
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.0.0",
     "@vue/tsconfig": "^0.8.1",
+    "@xyflow/vue": "^2.1.0",
+    "tdesign-icons-vue-next": "^0.4.12",
+    "tdesign-vue-next": "^1.21.1",
     "typescript": "^5.9.0",
     "vite": "^7.0.0",
     "vite-plugin-dts": "^4.5.0",
