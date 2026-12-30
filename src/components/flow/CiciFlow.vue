@@ -514,11 +514,29 @@ function onConnect(connection: Connection) {
   }
 }
 
+const reconnectingEdgeId = ref<string | null>(null)
+
 const isValid: IsValidConnection = (connection) => {
-  const edgeId = 'id' in connection ? connection.id : undefined
+  const edgeId = ('id' in connection ? connection.id : undefined) ?? reconnectingEdgeId.value ?? undefined
   return validateConnection(connection, nodes.value, edges.value, registry, edgeId, {
     typeCompatibility: props.typeCompatibility,
   }) === null
+}
+
+function onReconnectStart(payload: { edge: { id: string } }) {
+  reconnectingEdgeId.value = payload.edge.id
+}
+
+function sameConnection(
+  edge: { source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null },
+  connection: Connection,
+) {
+  return (
+    edge.source === connection.source &&
+    edge.target === connection.target &&
+    (edge.sourceHandle ?? null) === (connection.sourceHandle ?? null) &&
+    (edge.targetHandle ?? null) === (connection.targetHandle ?? null)
+  )
 }
 
 function onConnectStart(payload: { nodeId?: string | null; handleId?: string | null; handleType?: string | null }) {
@@ -719,6 +737,9 @@ function onReconnect(payload: EdgeReconnectEvent) {
     return
   }
   const connection = payload.connection
+  if (sameConnection(current, connection)) {
+    return
+  }
   const error = validateConnection(connection, nodes.value, edges.value, registry, edgeId, {
     typeCompatibility: props.typeCompatibility,
   })
@@ -750,6 +771,7 @@ function onReconnectEnd(payload: {
     isValid?: boolean | null
   }
 }) {
+  reconnectingEdgeId.value = null
   if (readonly.value) {
     return
   }
@@ -1407,6 +1429,7 @@ defineExpose({ loadWorkflow, currentWorkflow, runWorkflow })
           @connect="onConnect"
           @connect-start="onConnectStart"
           @connect-end="onConnectEnd"
+          @reconnect-start="onReconnectStart"
           @reconnect="onReconnect"
           @reconnect-end="onReconnectEnd"
           @node-context-menu="onNodeContext"
